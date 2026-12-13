@@ -1,0 +1,13 @@
+name: podcaster-lan
+services:
+  livekit:
+    image: livekit/livekit-server:v1.13.11
+    environment:
+      LIVEKIT_KEYS: "station: ${LIVEKIT_SECRET:?missing LiveKit secret}"
+    command: --config /etc/livekit.yaml --node-ip ${MVP_MEDIA_IP:?missing media IP}
+    volumes:
+      - ./livekit.lan.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "127.0.0.1:18880:18880"
+      - "${MVP_MEDIA_IP}:18881:18881"
+      - "${MVP_MEDIA_IP}:18882:18882/udp"

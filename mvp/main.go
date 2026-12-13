@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/shanth1/podcaster/station/internal/room"
+	"github.com/shanth1/podcaster/station/mvp/internal/lan"
 	"github.com/shanth1/podcaster/station/mvp/internal/rtc"
 	"github.com/shanth1/podcaster/station/mvp/internal/studio"
 )
@@ -40,6 +41,7 @@ func run() error {
 	web := flag.String("web", "frontend/apps/station/dist", "built station assets")
 	worker := flag.String("worker", "", "optional local renderer executable")
 	rpcAddr := flag.String("rpc", "127.0.0.1:18091", "renderer gRPC address")
+	lanDir := flag.String("lan", "", "private LAN TLS directory")
 	flag.Parse()
 	host, _, err := net.SplitHostPort(*addr)
 	if err != nil {
@@ -74,7 +76,7 @@ func run() error {
 		return err
 	}
 	workerKey := os.Getenv("WORKER_KEY")
-	if *worker != "" && !remote && workerKey == "" {
+	if *worker != "" && (!remote || *lanDir != "") && workerKey == "" {
 		workerKey = rand.Text() + rand.Text()
 	}
 	if len(workerKey) < 32 {
@@ -100,14 +102,25 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	server := &http.Server{Handler: app, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: time.Minute, BaseContext: func(net.Listener) context.Context { return ctx }}
+	var handler http.Handler = app
+	if *lanDir != "" {
+		if err = lan.Prepare(host, *lanDir); err != nil {
+			return err
+		}
+		handler = lan.Handler(app)
+	}
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: time.Minute, BaseContext: func(net.Listener) context.Context { return ctx }}
 	done := make(chan error, 3)
 	go func() { done <- service.Serve(rpc) }()
 	if *worker != "" {
 		cmd := exec.Command(*worker)
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
-		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "TMPDIR=" + os.TempDir(), "WORKER_KEY=" + workerKey, "WORKER_URL=http://" + rpc.Addr().String()}
+		cmd.Env = []string{
+			"BEVY_RENDERER=" + os.Getenv("BEVY_RENDERER"),
+			"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "TMPDIR=" + os.TempDir(),
+			"WORKER_KEY=" + workerKey, "WORKER_URL=http://" + rpc.Addr().String(),
+		}
 		if err := cmd.Start(); err != nil {
 			return err
 		}
@@ -123,8 +136,13 @@ func run() error {
 			}
 		}()
 	}
-	go func() { done <- server.Serve(listener) }()
-	fmt.Printf("Podcaster MVP · http://%s/studio\n", listener.Addr())
+	if *lanDir != "" {
+		go func() { done <- server.ServeTLS(listener, *lanDir+"/server.pem", *lanDir+"/server.key") }()
+		fmt.Printf("Podcaster LAN · https://%s/studio · https://%s/watch\nPublic certificate · %s/podcaster-ca.crt\n", listener.Addr(), listener.Addr(), *lanDir)
+	} else {
+		go func() { done <- server.Serve(listener) }()
+		fmt.Printf("Podcaster MVP · http://%s/studio\n", listener.Addr())
+	}
 	select {
 	case err := <-done:
 		return err

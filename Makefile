@@ -6,12 +6,16 @@ COMPOSE = docker compose -f infrastructure/docker-compose.yml
 
 MVP_PORT ?= 8090
 
-.PHONY: help build local lite test race check dev dev-down mvp mvp-build mvp-down mvp-check mvp-browser mvp-proto
+.PHONY: help build local lite test race check dev dev-down mvp mvp-build mvp-down mvp-check mvp-browser mvp-proto lan lan-down lan-info bevy-build bevy-bench mvp-bevy lan-bevy
 help:
+	@echo "mvp-bevy / lan-bevy   Studio with experimental Bevy GPU composition"
 	@echo "local     Go simulator, embedded UI and chat"
 	@echo "lite      Go simulator without chat"
 	@echo "mvp       Browser studio, LiveKit, guest and viewer at 127.0.0.1:8090"
-	@echo "mvp-down  Stop the MVP media container after Ctrl+C"
+	@echo "lan       HTTPS studio for devices on the same private network"
+	@echo "lan-info  Show local LAN addresses and access key paths"
+	@echo "lan-down  Stop the LAN studio and LiveKit"
+	@echo "mvp-down  Stop the localhost studio and LiveKit"
 	@echo "mvp-check Test the MVP backend and the station workspace"
 	@echo "build     Build both standalone binaries"
 	@echo "test      Offline unit, boundary and HTTP tests"
@@ -74,9 +78,34 @@ mvp-check: check mvp-build
 	cd frontend && yarn workspace @app/station lint
 
 mvp-browser:
+	MVP_URL="http://127.0.0.1:$(MVP_PORT)" python3 tests/browser/devices.py
 	MVP_URL="http://127.0.0.1:$(MVP_PORT)" python3 tests/browser/mvp.py
 
 mvp-proto:
 	GOBIN="$(CURDIR)/tmp/tools" go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.11
 	GOBIN="$(CURDIR)/tmp/tools" go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
 	PATH="$(CURDIR)/tmp/tools:$$PATH" protoc --go_out=paths=source_relative:. --go-grpc_out=paths=source_relative:. mvp/internal/wire/render.proto
+
+lan: mvp-build
+	sh infrastructure/mvp/lan.sh
+
+lan-info:
+	sh infrastructure/mvp/lan.sh info
+
+lan-down:
+	sh infrastructure/mvp/lan.sh down
+
+BEVY_BIN := $(CURDIR)/renderer-bevy/target/release/station-bevy
+
+bevy-build:
+	cd renderer-bevy && cargo build --locked --release
+
+bevy-bench: bevy-build
+	"$(BEVY_BIN)" --benchmark
+	cd mvp && BEVY_RENDERER="$(BEVY_BIN)" go test ./internal/render -run TestBevy -bench 'Benchmark(Compose|Bevy)' -benchtime=120x
+
+mvp-bevy: mvp-build bevy-build
+	BEVY_RENDERER="$(BEVY_BIN)" MVP_PORT="$(MVP_PORT)" sh infrastructure/mvp/local.sh
+
+lan-bevy: mvp-build bevy-build
+	BEVY_RENDERER="$(BEVY_BIN)" sh infrastructure/mvp/lan.sh

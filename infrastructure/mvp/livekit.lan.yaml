@@ -1,0 +1,9 @@
+port: 18880
+rtc:
+  use_external_ip: false
+  tcp_port: 18881
+  udp_port: 18882
+room:
+  auto_create: true
+  empty_timeout: 60
+  departure_timeout: 10
