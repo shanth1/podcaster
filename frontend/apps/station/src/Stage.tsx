@@ -73,7 +73,9 @@ export function Tile({
       <span>
         {names[source.id]}
         {local ? t(' · Вы', ' · You') : ''}
-        {local && <MicrophoneLevel stream={source.stream} />}
+        {local && source.stream.getAudioTracks().length > 0 && (
+          <MicrophoneLevel stream={source.stream} />
+        )}
       </span>
       {blocked && (
         <button

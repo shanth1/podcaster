@@ -14,6 +14,7 @@ import {
   type Run,
 } from './api';
 import { t, changeLanguage, useLanguage } from './language';
+import { DevicePanel } from './DevicePanel';
 import { Tile } from './Stage';
 import { useCall } from './useCall';
 import { Chat } from './Chat';
@@ -294,27 +295,42 @@ export function App() {
             )}
             {!viewer && (
               <>
+                <DevicePanel
+                  stream={call.local}
+                  selection={call.selection}
+                  busy={busy}
+                  change={(kind, id) => execute(() => call.change(kind, id))}
+                />
                 <div className="controls">
                   {!call.local ? (
                     <>
                       <button
                         className="primary"
                         disabled={busy}
-                        onClick={() => execute(() => call.acquire(false))}
+                        onClick={() => execute(() => call.acquire('both'))}
                       >
                         {t('Включить камеру и звук', 'Enable camera and audio')}
                       </button>
                       <button
                         disabled={busy}
-                        onClick={() => execute(() => call.acquire(true))}
+                        onClick={() => execute(() => call.acquire('audio'))}
                       >
                         {t('Только звук', 'Audio only')}
+                      </button>
+                      <button
+                        disabled={busy}
+                        onClick={() => execute(() => call.acquire('video'))}
+                      >
+                        {t('Только камера', 'Camera only')}
                       </button>
                     </>
                   ) : (
                     <>
-                      <button onClick={call.toggleMic}>
-                        {call.mic
+                      <button
+                        disabled={busy}
+                        onClick={() => execute(call.toggleMic)}
+                      >
+                        {call.local.getAudioTracks().length > 0 && call.mic
                           ? t('Выключить микрофон', 'Mute microphone')
                           : t('Включить микрофон', 'Unmute microphone')}
                       </button>

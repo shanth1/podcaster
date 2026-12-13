@@ -173,18 +173,23 @@ def exercise(browser):
     expect(guest.locator('[data-person="host"] .audioOnly')).to_have_count(1)
     button(host, "Включить камеру").click()
     playing(guest, 2)
-    print("Two-way private call and camera restart OK", flush=True)
+    host.locator(".devices select").first.select_option(index=1)
+    expect(host.get_by_role("alert")).to_have_count(0)
+    received(guest, 1)
+    playing(guest, 2)
+    print("Two-way private call, camera restart and switch OK", flush=True)
     if os.getenv("MVP_EXPECT_ENCODER_FAILURE"):
         button(host, "Начать эфир").click()
         expect(host.locator("[data-phase]")).to_have_text("Сигнал потерян", timeout=25000)
         expect(viewer.locator("video")).to_have_count(0)
         playing(guest, 2)
         print("Encoder failure isolated from call", flush=True)
-    host.locator('select').select_option('cube')
-    expect(host.locator('select')).to_have_value('cube')
+    host.locator('.mixer select').select_option('cube')
+    expect(host.locator('.mixer select')).to_have_value('cube')
     button(host, "Начать эфир").click()
     expect(host.locator("[data-phase]")).to_have_text("В эфире", timeout=26000)
     watch_video(viewer)
+    expect(host.get_by_text("Резервная сетка", exact=True)).to_have_count(0)
     button(viewer, "Включить звук").click()
     expect(host.get_by_text("Зрителей · 1")).to_be_visible()
     assert viewer.evaluate("window.rtcPeers.length === 0")
@@ -210,8 +215,8 @@ def exercise(browser):
     button(host,"Отключить · Гость").click()
     expect(button(host,"Вернуть · Гость")).to_be_visible()
     expect(host.locator('[data-mix]')).to_have_attribute('data-mix','applied')
-    host.locator('select').select_option('grid')
-    expect(host.locator('select')).to_have_value('grid')
+    host.locator('.mixer select').select_option('grid')
+    expect(host.locator('.mixer select')).to_have_value('grid')
     for _ in range(3):
         viewer.reload(timeout=7000)
     watch_video(viewer)
@@ -250,9 +255,12 @@ def exercise(browser):
 
 
 with sync_playwright() as p:
-    browser = p.chromium.launch(headless=True, channel=os.getenv('BROWSER_CHANNEL') or None, args=[
+    args = [
         "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
-    ])
+    ]
+    if os.getenv("LAN_TEST_SPKI"):
+        args.append("--ignore-certificate-errors-spki-list=" + os.environ["LAN_TEST_SPKI"])
+    browser = p.chromium.launch(headless=True, channel=os.getenv('BROWSER_CHANNEL') or None, args=args)
     try:
         exercise(browser)
     except Exception:

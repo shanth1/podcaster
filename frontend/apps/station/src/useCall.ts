@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useEffectEvent } from 'react';
 import { role, host, post, type Ticket } from './api';
-import { Session, emptyStage, preview, release, type Source } from './media';
+import { Session, emptyStage, release, type Source } from './media';
+import { openInput, inputName, type Input, type Selection } from './devices';
 import { t } from './language';
 
 export function useCall(
@@ -8,6 +9,11 @@ export function useCall(
   error: (e: string) => void,
   denied: boolean
 ) {
+  const [selection, setSelection] = useState<Selection>({
+    audio: '',
+    video: '',
+  });
+  const generation = useRef(0);
   const [local, setLocal] = useState<MediaStream | null>(null);
   const [stage, setStage] = useState(emptyStage);
   const [joined, setJoined] = useState(false);
@@ -19,6 +25,7 @@ export function useCall(
   const sources: Source[] = [...stage.sources];
   if (local && role !== 'viewer') sources.unshift({ id: role, stream: local });
   function leave() {
+    generation.current++;
     session.current?.close();
     session.current = null;
     setStage(emptyStage);
@@ -43,10 +50,27 @@ export function useCall(
     )
       exit();
   }, [callID, denied]);
-  async function acquire(audioOnly: boolean) {
-    const stream = await preview(audioOnly);
-    setMic(true);
-    attach(stream);
+  async function acquire(mode: 'audio' | 'video' | 'both') {
+    const current = generation.current;
+    const tracks: MediaStreamTrack[] = [];
+    const failures: string[] = [];
+    for (const kind of ['audio', 'video'] as const) {
+      if (mode !== 'both' && kind !== mode) continue;
+      try {
+        tracks.push(await openInput(kind, selection[kind]));
+      } catch (e) {
+        failures.push((e as Error).message);
+      }
+      if (current !== generation.current) {
+        tracks.forEach((tr) => tr.stop());
+        return;
+      }
+    }
+    if (tracks.length) {
+      setMic(true);
+      attach(new MediaStream(tracks));
+    }
+    if (failures.length) error(failures.join(' '));
   }
   function attach(stream: MediaStream) {
     devices.current = stream;
@@ -55,25 +79,49 @@ export function useCall(
     for (const track of stream.getTracks())
       track.onended = () => {
         if (devices.current !== stream) return;
-        if (track.kind === 'video') {
-          void session.current?.unpublish(track).catch(() => {});
-          attach(new MediaStream(stream.getAudioTracks()));
-          error(
+        void session.current?.unpublish(track).catch(() => {});
+        const left = stream
+          .getTracks()
+          .filter((tr) => tr.readyState === 'live');
+        if (left.length) attach(new MediaStream(left));
+        else leave();
+        error(
+          inputName(track.kind as Input) +
             t(
-              'Камера отключена. Звук остаётся в звонке.',
-              'Camera disconnected. Audio is still connected.'
+              ' отключён. Выберите доступный вход.',
+              ' disconnected. Select another input.'
             )
-          );
-        } else {
-          error(
-            t(
-              'Микрофон отключён. Подключитесь снова.',
-              'Microphone disconnected. Rejoin the call.'
-            )
-          );
-          leave();
-        }
+        );
       };
+  }
+  async function change(kind: Input, id: string, add = false) {
+    const old = local?.getTracks().find((tr) => tr.kind === kind);
+    if (local && (old || add)) {
+      const track = await openInput(kind, id);
+      try {
+        if (devices.current !== local) {
+          track.stop();
+          return;
+        }
+        if (kind === 'audio') track.enabled = !old || mic;
+        if (old) await session.current?.replace(old, track);
+        else await session.current?.publish(track);
+        if (devices.current !== local) {
+          track.stop();
+          return;
+        }
+        const next = new MediaStream([
+          ...local.getTracks().filter((tr) => tr !== old),
+          track,
+        ]);
+        attach(next);
+        old?.stop();
+      } catch (e) {
+        track.stop();
+        throw e;
+      }
+    }
+    setSelection((prev) => ({ ...prev, [kind]: id }));
   }
   async function join() {
     if (!local || session.current) return;
@@ -104,44 +152,30 @@ export function useCall(
       );
     }
   }
-  function toggleMic() {
+  async function toggleMic() {
+    if (!local?.getAudioTracks().length) {
+      setMic(true);
+      return change('audio', selection.audio, true);
+    }
     local?.getAudioTracks().forEach((track) => (track.enabled = !mic));
     setMic(!mic);
   }
   async function toggleCamera() {
     if (!local) return;
     const old = local.getVideoTracks()[0];
-    const next = new MediaStream(local.getAudioTracks());
-    if (old) {
-      await session.current?.unpublish(old);
-      old.stop();
-    } else {
-      const capture = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: {
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-          frameRate: { ideal: 25 },
-        },
-      });
-      const track = capture.getVideoTracks()[0];
-      try {
-        if (devices.current !== local) {
-          release(capture);
-          return;
-        }
-        await session.current?.publish(track);
-        next.addTrack(track);
-      } catch (e) {
-        release(capture);
-        throw e;
-      }
+    if (!old) return change('video', selection.video, true);
+    await session.current?.unpublish(old);
+    old.stop();
+    if (devices.current === local) {
+      if (local.getAudioTracks().length)
+        attach(new MediaStream(local.getAudioTracks()));
+      else leave();
     }
-    if (devices.current === local) attach(next);
-    else release(next);
   }
   return {
     local,
+    selection,
+    change,
     joined,
     sources,
     acquire,

@@ -1,45 +1,9 @@
-import { t } from './language';
 import { Room, RoomEvent, Track } from 'livekit-client';
 import type { Ticket } from './api';
 
 export type Source = { id: 'host' | 'guest'; stream: MediaStream };
 export type Stage = { sources: Source[] };
 export const emptyStage: Stage = { sources: [] };
-
-export async function preview(audioOnly: boolean) {
-  if (!navigator.mediaDevices?.getUserMedia)
-    throw new Error(
-      t('Откройте студию через HTTPS или localhost.', 'Use HTTPS or localhost.')
-    );
-  try {
-    return await navigator.mediaDevices.getUserMedia({
-      video: audioOnly
-        ? false
-        : {
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-            frameRate: { ideal: 25 },
-          },
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
-    });
-  } catch {
-    throw new Error(
-      audioOnly
-        ? t(
-            'Проверьте микрофон и разрешения браузера.',
-            'Check your microphone permissions.'
-          )
-        : t(
-            'Проверьте доступ к камере и микрофону или выберите «Только звук».',
-            'Check permissions or select Audio only.'
-          )
-    );
-  }
-}
 
 export function release(stream: MediaStream | null) {
   stream?.getTracks().forEach((track) => track.stop());
@@ -116,6 +80,13 @@ export class Session {
       simulcast: false,
       videoEncoding: { maxBitrate: 1800000, maxFramerate: 25 },
     });
+  }
+  async replace(old: MediaStreamTrack, next: MediaStreamTrack) {
+    const pub = Array.from(
+      this.room.localParticipant.trackPublications.values()
+    ).find((p) => p.track?.mediaStreamTrack === old);
+    if (pub?.track) await pub.track.replaceTrack(next, true);
+    else await this.publish(next);
   }
   async unpublish(track: MediaStreamTrack) {
     await this.room.localParticipant.unpublishTrack(track, false);

@@ -516,3 +516,54 @@ form button {
     padding: 9px;
   }
 }
+.devices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: start;
+  gap: 10px 16px;
+  padding: 18px 0 0;
+}
+.devices > div {
+  min-width: 0;
+}
+.devices label {
+  display: grid;
+  gap: 6px;
+  font-weight: 560;
+  font-size: 14px;
+}
+.devices select {
+  font: inherit;
+  color: inherit;
+  background: #20272e;
+  min-width: 0;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #35414a;
+  border-radius: 9px;
+}
+.devices small {
+  display: block;
+  color: var(--dim);
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.devices .warning {
+  color: #ffa890;
+}
+.devices button {
+  margin-top: 32px;
+}
+.devices p {
+  grid-column: 1/-1;
+  margin: 0;
+}
+@media (max-width: 650px) {
+  .devices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .devices button {
+    justify-self: start;
+    margin: 0;
+  }
+}
