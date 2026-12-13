@@ -1,9 +1,49 @@
-# NATS Event Bus Contracts
+# Контракты прототипа
 
-## `adapter.command`
-Controls the rendering engine state.
-- **Publisher:** CLI / NATS Client
-- **Subscriber:** Adapter
-- **Payload:** `String`
-  - `START_RENDER`: Starts the FFmpeg streaming process.
-  - `STOP_RENDER`: Terminates the FFmpeg process gracefully.
+**Факт для `e1fe510`.** В старой заметке `c0003cf` использовались `adapter.command` и строки `START_RENDER` / `STOP_RENDER`. Текущие [издатель Go](../backend/main.go) и [подписчик Rust](../adapter/src/main.rs) работают по схеме ниже. Машиночитаемой схемы в дереве пока нет.
+
+## Браузер → Go
+
+Базовый адрес `http://localhost:8080`. В таблице приведены запросы интерфейсов. Сервер почти не ограничивает методы. Форма ответа JSON не гарантирует корректный тип содержимого для каждого пути.
+
+| Запрос | Пример результата | Эффект |
+| --- | --- | --- |
+| `GET /api/join?room=Studio1&identity=Alice` | `{"token":"<jwt>"}` | Токен комнаты на час с публикацией и подпиской. |
+| `POST /api/command` с `{"action":"START","room":"Studio1"}` | `{"status":"ok"}` | Сразу меняет общий флаг, затем пытается отправить команду. `OPTIONS` возвращает 200 отдельно. |
+| Та же команда с `"action":"STOP"` | `{"status":"ok"}` | Сбрасывает флаг, вызывает MediaMTX, публикует команду. |
+| `GET /api/status` | `{"live":true}` | Последнее намерение для всего процесса. |
+| `GET /api/stats?clientId=abc` | `{"viewers":1}` | Обновляет отметку клиента, удаляет записи старше 5 с, считает оставшиеся. Без ID только чистит и считает. |
+
+Ошибки чтения JSON, создания токена и публикации не возвращаются вызывающему. Неизвестное действие также может получить `ok`. Клиенты будущего API должны различать приём команды и готовность воспроизведения.
+
+## Go → NATS → Rust
+
+Обычная подписка `adapter.commands` на `localhost:4222`. Один UTF-8 JSON на сообщение. Имена полей задают Go-теги `AdapterContract` и поля одноимённой структуры Serde. Все пять строк требуются текущему декодеру.
+
+```json
+{
+  "action": "START",
+  "room_name": "Studio1",
+  "livekit_url": "ws://localhost:7880",
+  "token": "<temporary-bot-token>",
+  "rtmp_output": "rtmp://localhost:1935/live/test"
+}
+```
+
+```json
+{
+  "action": "STOP",
+  "room_name": "Studio1",
+  "livekit_url": "",
+  "token": "",
+  "rtmp_output": ""
+}
+```
+
+- START подключает `Adapter-Bot`. Повтор для имени в `active_rooms` пропускается. STOP удаляет запись и закрывает комнату при наличии.
+- Нет ответа о запуске, версии, идентификатора попытки или привязки к воркеру. Ошибки разбора и результаты обработчиков теряются. [Core NATS](https://docs.nats.io/nats-concepts/core-nats) доставляет сообщение активным обычным подписчикам. Отключённый воркер пропустит команду, два подключённых могут обработать её оба.
+- До отправки STOP Go пытается выполнить `DELETE http://localhost:9997/v3/paths/delete/live/test` с тайм-аутом 2 с. Статус не проверяется, тело ответа не закрывается. Совместимость пути с конкретной версией [MediaMTX API](https://mediamtx.org/docs/references/control-api) нужно проверить на стенде.
+
+## Медиа
+
+`processed_video` возвращается в LiveKit как камера бота. FFmpeg читает I420 1280×720, 30 FPS через stdin и PCM s16le 48 кГц mono через локальный UDP от порта 5000. Выход H.264/AAC через FLV/RTMP попадает в MediaMTX. Viewer открывает `http://localhost:8888/live/test/index.m3u8` с меткой времени. Описание будущих команд отделено в [проекте жизненного цикла](architecture/broadcast.md).

@@ -1,0 +1,67 @@
+# Индекс исходного дерева
+
+**Срез `e1fe510`** · 68 файлов в Git · 29 коммитов. Код и конфигурация прочитаны по компонентам, lock-файлы проверены по записям зависимостей, одинаковые ресурсы сгруппированы. Исключены локальные настройки, установленные зависимости, результаты сборок и записи. Новые страницы перечислены в [навигации](README.md). Корневой `AGENTS.md` присутствовал вне Git на момент анализа.
+
+## Точки входа
+
+| Компонент | Где искать поведение |
+| --- | --- |
+| Go | `main` регистрирует четыре HTTP-обработчика. `createLiveKitToken` выдаёт доступ, `clearMediaMtxStream` отправляет DELETE. |
+| Rust | `main` читает NATS. `start_render_session` и `stop_render_session` управляют комнатами. `RoomMixerState` хранит участников. `spawn_*_receiver` принимают треки, `spawn_*_engine` создают выход. |
+| Conference | `handleConnect` получает токен, `LiveKitRoom` публикует аудио и видео. |
+| Mixer | `sendCommand` отправляет намерение. `addLog` хранит пять сообщений. |
+| Viewer | Три `useEffect` отвечают за присутствие, статус и HLS. `toggleMute` управляет только локальным звуком. |
+
+## Файлы вне приложений
+
+| Путь | Назначение |
+| --- | --- |
+| [.gitignore](../.gitignore) | Исключения, включая go.sum и записи |
+| [README.md](../README.md) | Вход в проект и зависимости для macOS |
+| [adapter/.gitignore](../adapter/.gitignore) | Исключение target |
+| [adapter/Cargo.lock](../adapter/Cargo.lock) | Зафиксированный граф Cargo |
+| [adapter/Cargo.toml](../adapter/Cargo.toml) | Rust 2021, LiveKit, Tokio, async-nats |
+| [adapter/build.rs](../adapter/build.rs) | Флаг линковки macOS |
+| [adapter/src/main.rs](../adapter/src/main.rs) | Весь процесс обработки медиа |
+| [backend/go.mod](../backend/go.mod) | Go 1.25.5, LiveKit protocol и NATS |
+| [backend/main.go](../backend/main.go) | Весь HTTP API и состояние |
+| [docs/events.md](../docs/events.md) | Формат команд, уточнён в базе знаний |
+| [frontend/.editorconfig](../frontend/.editorconfig) | Отступы и LF |
+| [frontend/.gitattributes](../frontend/.gitattributes) | Правила Git для Yarn |
+| [frontend/.gitignore](../frontend/.gitignore) | Исключения Yarn и локальных переменных |
+| [frontend/.prettierrc](../frontend/.prettierrc) | Формат TypeScript и JSX |
+| [frontend/.yarnrc.yml](../frontend/.yarnrc.yml) | Установка через node_modules |
+| [frontend/README.md](../frontend/README.md) | Заголовок фронтенда |
+| [frontend/package.json](../frontend/package.json) | Workspaces, запуск Vite и Prettier |
+| [frontend/tsconfig.base.json](../frontend/tsconfig.base.json) | Общие строгие настройки TypeScript |
+| [frontend/yarn.lock](../frontend/yarn.lock) | Граф пакетов Yarn |
+| [infrastructure/docker-compose.yml](../infrastructure/docker-compose.yml) | Сервисы, порты, тома |
+| [infrastructure/livekit.yaml](../infrastructure/livekit.yaml) | Сигнализация и WebRTC |
+| [infrastructure/mediamtx.yml](../infrastructure/mediamtx.yml) | RTMP, HLS, API и настройки записи |
+| [infrastructure/nats.conf](../infrastructure/nats.conf) | NATS, мониторинг и WebSocket |
+
+## Три приложения в `frontend/apps/`
+
+Каждая ссылка ведёт к отдельному файлу. У приложений совпадают настройки ESLint, три tsconfig, исключения Git и шаблонные SVG.
+
+| Назначение | Conference | Mixer | Viewer |
+| --- | --- | --- | --- |
+| Настройки Vite | [.env.example](../frontend/apps/conference/.env.example) | [.env.example](../frontend/apps/mixer/.env.example) | [.env.example](../frontend/apps/viewer/.env.example) |
+| Локальные исключения | [.gitignore](../frontend/apps/conference/.gitignore) | [.gitignore](../frontend/apps/mixer/.gitignore) | [.gitignore](../frontend/apps/viewer/.gitignore) |
+| ESLint и React Hooks | [eslint.config.js](../frontend/apps/conference/eslint.config.js) | [eslint.config.js](../frontend/apps/mixer/eslint.config.js) | [eslint.config.js](../frontend/apps/viewer/eslint.config.js) |
+| Страница и favicon | [index.html](../frontend/apps/conference/index.html) | [index.html](../frontend/apps/mixer/index.html) | [index.html](../frontend/apps/viewer/index.html) |
+| Скрипты и пакеты | [package.json](../frontend/apps/conference/package.json) | [package.json](../frontend/apps/mixer/package.json) | [package.json](../frontend/apps/viewer/package.json) |
+| Иконка Vite | [public/vite.svg](../frontend/apps/conference/public/vite.svg) | [public/vite.svg](../frontend/apps/mixer/public/vite.svg) | [public/vite.svg](../frontend/apps/viewer/public/vite.svg) |
+| Стили приложения | [src/App.css](../frontend/apps/conference/src/App.css) | [src/App.css](../frontend/apps/mixer/src/App.css) | [src/App.css](../frontend/apps/viewer/src/App.css) |
+| Интерфейс и логика | [src/App.tsx](../frontend/apps/conference/src/App.tsx) | [src/App.tsx](../frontend/apps/mixer/src/App.tsx) | [src/App.tsx](../frontend/apps/viewer/src/App.tsx) |
+| Шаблонный SVG | [src/assets/react.svg](../frontend/apps/conference/src/assets/react.svg) | [src/assets/react.svg](../frontend/apps/mixer/src/assets/react.svg) | [src/assets/react.svg](../frontend/apps/viewer/src/assets/react.svg) |
+| Базовые стили | [src/index.css](../frontend/apps/conference/src/index.css) | [src/index.css](../frontend/apps/mixer/src/index.css) | [src/index.css](../frontend/apps/viewer/src/index.css) |
+| React StrictMode | [src/main.tsx](../frontend/apps/conference/src/main.tsx) | [src/main.tsx](../frontend/apps/mixer/src/main.tsx) | [src/main.tsx](../frontend/apps/viewer/src/main.tsx) |
+| Сборка приложения | [tsconfig.app.json](../frontend/apps/conference/tsconfig.app.json) | [tsconfig.app.json](../frontend/apps/mixer/tsconfig.app.json) | [tsconfig.app.json](../frontend/apps/viewer/tsconfig.app.json) |
+| Связи проектов | [tsconfig.json](../frontend/apps/conference/tsconfig.json) | [tsconfig.json](../frontend/apps/mixer/tsconfig.json) | [tsconfig.json](../frontend/apps/viewer/tsconfig.json) |
+| Сборка конфигурации | [tsconfig.node.json](../frontend/apps/conference/tsconfig.node.json) | [tsconfig.node.json](../frontend/apps/mixer/tsconfig.node.json) | [tsconfig.node.json](../frontend/apps/viewer/tsconfig.node.json) |
+| Порт Vite | [vite.config.ts](../frontend/apps/conference/vite.config.ts) | [vite.config.ts](../frontend/apps/mixer/vite.config.ts) | [vite.config.ts](../frontend/apps/viewer/vite.config.ts) |
+
+## Обновление
+
+Сравните `git diff --name-status e1fe510 HEAD`, `git status --short` и `git ls-files`. Учтите новые точки входа, удалите ссылки на исчезнувшие файлы. Для повторного аудита укажите новую ревизию и объём среза. Изменения в lock-файлах проверяйте вместе с манифестами.
