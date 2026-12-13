@@ -83,11 +83,26 @@ func New(cfg Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+	render := func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("room")
+		if id == "" {
+			id = ids[0]
+		}
+		if !slices.Contains(ids, id) {
+			http.Error(w, "Комната не найдена", http.StatusNotFound)
+			return
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		page.Execute(w, a.info)
-	})
-	for _, asset := range []string{"web/studio.css", "web/studio.js"} {
+		page.Execute(w, struct {
+			info
+			Room   string
+			Viewer bool
+		}{a.info, id, r.URL.Path == "/watch"})
+	}
+	a.mux.HandleFunc("GET /{$}", render)
+	a.mux.HandleFunc("GET /studio", render)
+	a.mux.HandleFunc("GET /watch", render)
+	for _, asset := range []string{"web/studio.css", "web/studio.js", "web/feed.js"} {
 		a.mux.HandleFunc("GET /"+asset, func(w http.ResponseWriter, r *http.Request) {
 			http.ServeFileFS(w, r, web, asset)
 		})

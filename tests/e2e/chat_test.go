@@ -15,6 +15,13 @@ func TestChatIsolation(t *testing.T) {
 	get(t, app, "/modules/chat", 200)
 	post(t, app, path, `{"text":"  "}`, "", 400)
 	post(t, app, path, `{"text":"Привет"}`, "", 201)
+	post(t, app, path, `{"text":"Hello","role":"unknown"}`, "", 400)
+	post(t, app, path, `{"text":"Welcome","role":"host"}`, "", 201)
+	for _, role := range []string{"host", "viewer"} {
+		if !strings.Contains(get(t, app, path, 200), `"role":"`+role+`"`) {
+			t.Fatalf("missing chat role %q", role)
+		}
+	}
 	if !strings.Contains(get(t, app, path, 200), "Привет") {
 		t.Fatal("message lost")
 	}

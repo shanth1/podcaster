@@ -1,6 +1,10 @@
+import { subscribe } from './feed.js';
+
 const el = (id) => document.getElementById(id);
+const viewer = document.body.dataset.role === 'viewer';
 const room = el('room');
 const scene = el('scene');
+const frame = el('frame');
 const toggle = el('toggle');
 const fail = el('fail');
 const labels = {
@@ -11,63 +15,99 @@ const labels = {
   ended: 'Завершён',
   failed: 'Потеря сигнала',
 };
-let events, state, timer;
+const waiting = {
+  idle: 'Ведущий ещё не начал эфир',
+  starting: 'Эфир скоро начнётся',
+  stopping: 'Эфир завершается',
+  ended: 'Эфир завершён',
+  failed: 'Ждём восстановления сигнала',
+};
+let state, timer, unsubscribe;
 let connected = false;
 let pending = false;
-const base = () => '/api/rooms/' + room.value;
+const roomID = () => room?.value ?? document.body.dataset.room;
+const base = () => '/api/rooms/' + roomID();
 const endpoint = () => base() + '/broadcast/' + state.runId;
-const poster = () => {
-  el('frame').src = '/api/scenes/' + scene.value + '/poster.svg';
-};
+
+function poster() {
+  frame.hidden = viewer;
+  if (viewer) frame.removeAttribute('src');
+  else frame.src = '/api/scenes/' + scene.value + '/poster.svg';
+}
 
 function render() {
   const phase = state?.phase;
-  const active = phase === 'starting' || phase === 'live';
-  const locked = !connected || pending || phase === 'stopping';
   el('phase').dataset.phase = phase || '';
   el('phase').textContent = connected ? labels[phase] : 'Подключение…';
+  el('source').textContent =
+    phase === 'live' ? 'SIM / 5 FPS' : viewer ? '' : 'ПРЕВЬЮ';
+  if (viewer) {
+    el('waiting').hidden = phase === 'live';
+    el('waiting').textContent = waiting[phase] || 'Подключаемся к комнате…';
+    return;
+  }
+  const active = phase === 'starting' || phase === 'live';
+  const locked = !connected || pending || phase === 'stopping';
   scene.disabled = active || locked;
   fail.disabled = locked || phase !== 'live';
   toggle.disabled = locked;
   toggle.classList.toggle('stop', active);
   toggle.textContent = active ? 'Остановить' : 'Запустить эфир';
-  el('source').textContent = phase === 'live' ? 'SIM / 5 FPS' : 'ПРЕВЬЮ';
 }
 
-function subscribe() {
-  events?.close();
+function disconnect() {
+  unsubscribe?.();
   clearInterval(timer);
+}
+
+function connect() {
+  disconnect();
   state = null;
   connected = false;
-  el('notice').textContent = '';
   render();
   poster();
+  const id = roomID();
+  if (!viewer) {
+    el('watch').href = '/watch?room=' + id;
+    history.replaceState(null, '', location.pathname + '?room=' + id);
+  }
   document.querySelectorAll('iframe').forEach((panel) => {
-    panel.src = panel.dataset.panel + '?room=' + room.value;
+    const url =
+      panel.dataset.panel +
+      '?room=' +
+      id +
+      '&role=' +
+      document.body.dataset.role;
+    if (panel.getAttribute('src') !== url) panel.src = url;
   });
-  events = new EventSource(base() + '/events');
-  events.onmessage = ({ data }) => {
-    const next = JSON.parse(data);
-    if (next.room !== room.value) return;
-    connected = true;
-    if (next.version !== state?.version || next.runId !== state?.runId) {
-      clearInterval(timer);
-      state = next;
-      if (state.scene) scene.value = state.scene;
-      if (state.phase === 'live') {
-        const update = () => {
-          el('frame').src = endpoint() + '/frame.svg?t=' + Date.now();
-        };
-        update();
-        timer = setInterval(update, 200);
-      } else poster();
+  unsubscribe = subscribe(
+    base() + '/broadcast',
+    base() + '/events',
+    (next) => {
+      if (next.room !== roomID()) return;
+      if (!connected) el('notice').textContent = '';
+      connected = true;
+      if (next.version !== state?.version || next.runId !== state?.runId) {
+        clearInterval(timer);
+        state = next;
+        if (!viewer && state.scene) scene.value = state.scene;
+        if (state.phase === 'live') {
+          const update = () => {
+            frame.src = endpoint() + '/frame.svg?t=' + Date.now();
+            frame.hidden = false;
+          };
+          update();
+          timer = setInterval(update, 200);
+        } else poster();
+      }
+      render();
+    },
+    () => {
+      connected = false;
+      el('notice').textContent = 'Нет связи с сервером. Повторяем подключение…';
+      render();
     }
-    render();
-  };
-  events.onerror = () => {
-    connected = false;
-    render();
-  };
+  );
 }
 
 async function send(action) {
@@ -86,6 +126,7 @@ async function send(action) {
           'Idempotency-Key': crypto.randomUUID(),
         },
         body: start ? JSON.stringify({ scene: scene.value }) : undefined,
+        signal: AbortSignal.timeout(5000),
       }
     );
     if (!res.ok) throw new Error(String(res.status));
@@ -98,9 +139,12 @@ async function send(action) {
     render();
   }
 }
-toggle.onclick = () =>
-  send(['live', 'starting'].includes(state.phase) ? 'stop' : 'start');
-fail.onclick = () => send('fail');
-room.onchange = subscribe;
-scene.onchange = poster;
-subscribe();
+if (!viewer) {
+  toggle.onclick = () =>
+    send(['live', 'starting'].includes(state.phase) ? 'stop' : 'start');
+  fail.onclick = () => send('fail');
+  room.onchange = connect;
+  scene.onchange = poster;
+}
+window.addEventListener('pagehide', disconnect);
+window.addEventListener('pageshow', connect);

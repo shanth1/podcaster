@@ -144,6 +144,28 @@ func TestInvalidConfiguration(t *testing.T) {
 	}
 }
 
+func TestStudioAndViewer(t *testing.T) {
+	app := setup(t)
+	get(t, app, "/web/feed.js", 200)
+	for _, path := range []string{"/studio", "/watch"} {
+		get(t, app, path+"?room=invalid", 404)
+	}
+	host := get(t, app, "/studio?room=b", 200)
+	viewer := get(t, app, "/watch?room=b", 200)
+	if !strings.Contains(host, `href="/watch?room=b"`) || !strings.Contains(host, `data-role="host"`) {
+		t.Fatal("missing room-specific viewer link or host role")
+	}
+	if !strings.Contains(viewer, `data-role="viewer"`) || !strings.Contains(viewer, `data-room="b"`) {
+		t.Fatal("wrong viewer role or room")
+	}
+	for _, id := range []string{"room", "scene", "toggle", "fail", "watch"} {
+		selector := `id="` + id + `"`
+		if !strings.Contains(host, selector) || strings.Contains(viewer, selector) {
+			t.Errorf("expected %s on host page only", selector)
+		}
+	}
+}
+
 func TestInitialEventAndDisconnect(t *testing.T) {
 	app := setup(t)
 	ctx, cancel := context.WithCancel(t.Context())

@@ -47,6 +47,9 @@
         font-weight: 600;
         margin-right: 8px;
       }
+      b.viewer {
+        color: #b4c5ff;
+      }
       form {
         display: flex;
         gap: 8px;
@@ -93,29 +96,40 @@
       />
       <button aria-label="Отправить">↑</button>
     </form>
-    <script>
-      const room = new URLSearchParams(location.search).get('room');
+    <script type="module">
+      import { subscribe } from '/web/feed.js';
+      const params = new URLSearchParams(location.search);
+      const room = params.get('room');
+      const role = params.get('role') === 'host' ? 'host' : 'viewer';
       const base = '/api/rooms/' + encodeURIComponent(room) + '/messages';
       const messages = document.querySelector('#messages');
       const input = document.querySelector('input');
       const error = document.querySelector('small');
-      const events = new EventSource(base + '/events');
-      let last = 0;
-      events.onmessage = ({ data }) => {
-        const items = JSON.parse(data);
-        if (last === items.at(-1)?.id && items.length) return;
-        last = items.at(-1)?.id;
+      let last, unsubscribe;
+      const reconnecting = 'Чат переподключается…';
+      function show(items) {
+        if (error.textContent === reconnecting) error.textContent = '';
+        const snapshot = JSON.stringify(items);
+        if (last === snapshot) return;
+        last = snapshot;
         messages.replaceChildren(
           ...items.map((item) => {
             const p = document.createElement('p');
             const b = document.createElement('b');
-            b.textContent = 'Гость';
+            b.textContent = item.role === 'host' ? 'Ведущий' : 'Зритель';
+            b.className = item.role;
             p.append(b, item.text);
             return p;
           })
         );
         messages.scrollTop = messages.scrollHeight;
-      };
+      }
+      window.addEventListener('pageshow', () => {
+        unsubscribe = subscribe(base, base + '/events', show, () => {
+          error.textContent = reconnecting;
+        });
+      });
+      window.addEventListener('pagehide', () => unsubscribe?.());
       document.querySelector('form').onsubmit = async (e) => {
         e.preventDefault();
         if (!input.value.trim()) return;
@@ -125,7 +139,8 @@
           const res = await fetch(base, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: input.value }),
+            body: JSON.stringify({ text: input.value, role }),
+            signal: AbortSignal.timeout(5000),
           });
           if (!res.ok) throw new Error();
           input.value = '';

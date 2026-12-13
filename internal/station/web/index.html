@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Пульт эфира · Podcaster</title>
+  <title>{{if .Viewer}}Просмотр{{else}}Пульт эфира{{end}} · Podcaster</title>
   <link rel="stylesheet" href="/web/studio.css">
-  <script src="/web/studio.js" defer></script>
+  <script type="module" src="/web/studio.js"></script>
 </head>
-<body>
+<body data-room="{{.Room}}" data-role="{{if .Viewer}}viewer{{else}}host{{end}}">
   <header>
     <div class="brand">
       <svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true">
@@ -21,26 +21,36 @@
   </header>
   <main>
     <div class="title">
-      <div><p class="kicker">СТУДИЯ / 01</p><h1>Пульт эфира</h1></div>
-      <label>Комната<select id="room">{{range .Rooms}}<option>{{.}}</option>{{end}}</select></label>
+      {{if .Viewer}}
+        <div><p class="kicker">ЗРИТЕЛЬ</p><h1>Эфир · {{.Room}}</h1></div>
+      {{else}}
+        <div><p class="kicker">ВЕДУЩИЙ</p><h1>Пульт эфира</h1></div>
+        <div class="destinations">
+          <a id="watch" target="_blank" rel="noopener" href="/watch?room={{.Room}}">Открыть как зритель ↗</a>
+          <label>Комната<select id="room">{{range .Rooms}}<option {{if eq . $.Room}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+        </div>
+      {{end}}
     </div>
     <div class="layout">
-      <section aria-label="Управление эфиром">
+      <section aria-label="{{if .Viewer}}Просмотр{{else}}Управление эфиром{{end}}">
         <div class="screen">
-          <img id="frame" alt="Тестовый сигнал сцены">
+          <img id="frame" alt="Тестовый сигнал сцены" hidden>
           <strong id="phase" role="status">Подключение</strong>
-          <span id="source">ПРЕВЬЮ</span>
+          <span id="source"></span>
+          {{if .Viewer}}<p id="waiting">Подключаемся к комнате…</p>{{end}}
         </div>
+        {{if not .Viewer}}
         <div class="controls">
           <label>Сцена<select id="scene">{{range .Scenes}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
           <button id="fail" disabled>Сбой сигнала</button>
           <button id="toggle" disabled>Запустить эфир</button>
         </div>
+        {{end}}
         <p id="notice" role="alert"></p>
       </section>
       {{range .Panels}}<iframe title="{{.Name}}" data-panel="{{.Path}}"></iframe>{{end}}
     </div>
-    <footer><span>Симулятор · Камеры и микрофоны не используются.</span><a href="/api/config">API ↗</a></footer>
+    <footer><span>Симулятор · Камеры и микрофоны не используются.</span>{{if not .Viewer}}<a href="/api/config">API ↗</a>{{end}}</footer>
   </main>
 </body>
 </html>

@@ -6,7 +6,7 @@ func TestBoundedHistory(t *testing.T) {
 	c := &channel{changed: make(chan struct{})}
 	_, changed := c.snapshot()
 	for range historyLimit + 2 {
-		c.post("hello")
+		c.post("hello", "viewer")
 	}
 	select {
 	case <-changed:

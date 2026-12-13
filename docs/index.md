@@ -9,7 +9,7 @@
 | [Комнаты](../internal/room/room.go), [эфир](../internal/broadcast/service.go), [адаптер памяти](../internal/broadcast/memory/store.go) | Владение состоянием |
 | [Симулятор](../internal/broadcast/simulator/engine.go), [кадр](../internal/broadcast/simulator/frame.go), [каталог сцен](../media/scenes/catalog.go) | Тестовый сигнал, [Orbit](../media/scenes/orbit/scene.json) и [Relay](../media/scenes/relay/scene.json) |
 | [HTTP эфира](../internal/broadcast/transport/http.go), [общие JSON и SSE](../internal/httpapi/http.go) | [Локальный API](local.md) |
-| [Пульт](../internal/station/web/index.html), [поведение](../internal/station/web/studio.js), [стили](../internal/station/web/studio.css) | Стенд разработки без Node |
+| [Пульт и просмотр](../internal/station/web/index.html), [поведение](../internal/station/web/studio.js), [подписки](../internal/station/web/feed.js), [стили](../internal/station/web/studio.css) | Стенд разработки без Node |
 | [Чат](../internal/chat/chat.go), [панель](../internal/chat/panel.html) | Опциональная история по комнатам |
 | [Тесты эфира](../internal/broadcast/service_test.go), [чат](../internal/chat/chat_test.go), [сцены](../media/scenes/catalog_test.go) | Проверки модулей |
 | [Границы](../tests/architecture/imports_test.go), [E2E](../tests/e2e/local_test.go), [полная](../tests/e2e/chat_test.go), [lite](../tests/e2e/lite_test.go), [CI](../.github/workflows/station.yml) | Автоматические проверки |

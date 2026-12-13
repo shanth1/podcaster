@@ -15,6 +15,7 @@ const historyLimit = 50
 type Message struct {
 	ID   uint64 `json:"id"`
 	Text string `json:"text"`
+	Role string `json:"role"`
 }
 
 type channel struct {
@@ -30,11 +31,11 @@ func (c *channel) snapshot() (any, <-chan struct{}) {
 	return append([]Message{}, c.history...), c.changed
 }
 
-func (c *channel) post(text string) Message {
+func (c *channel) post(text, role string) Message {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.next++
-	msg := Message{ID: c.next, Text: text}
+	msg := Message{ID: c.next, Text: text, Role: role}
 	c.history = append(c.history, msg)
 	if len(c.history) > historyLimit {
 		c.history = c.history[1:]
@@ -64,6 +65,7 @@ func Mount(mux *http.ServeMux, rooms []string) {
 		mux.HandleFunc("POST "+route, func(w http.ResponseWriter, r *http.Request) {
 			var input struct {
 				Text string `json:"text"`
+				Role string `json:"role"`
 			}
 			if !httpapi.Decode(w, r, &input) {
 				return
@@ -73,7 +75,14 @@ func Mount(mux *http.ServeMux, rooms []string) {
 				httpapi.Error(w, 400, "invalid_message")
 				return
 			}
-			httpapi.JSON(w, 201, c.post(text))
+			if input.Role == "" {
+				input.Role = "viewer"
+			}
+			if input.Role != "host" && input.Role != "viewer" {
+				httpapi.Error(w, 400, "invalid_role")
+				return
+			}
+			httpapi.JSON(w, 201, c.post(text, input.Role))
 		})
 	}
 }

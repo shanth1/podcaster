@@ -92,9 +92,27 @@ section {
   aspect-ratio: 16/9;
   background: #101519;
 }
-.screen img {
+.screen img:not([hidden]) {
   display: block;
   width: 100%;
+}
+.destinations {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px 24px;
+}
+.destinations a {
+  padding: 12px 0;
+}
+#waiting:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 36px;
+  color: #b1bbbf;
+  text-align: center;
 }
 .screen span,
 .screen strong {
@@ -118,6 +136,9 @@ section {
   right: 14px;
   color: #d7dcde;
   background: #101519b0;
+}
+.screen span:empty {
+  display: none;
 }
 label {
   display: grid;
@@ -255,5 +276,10 @@ a {
   }
   .title {
     flex-wrap: wrap;
+  }
+  .destinations {
+    width: 100%;
+    justify-content: space-between;
+    font-size: 14px;
   }
 }
