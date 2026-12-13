@@ -28,5 +28,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24.13.0
+      - run: sudo apt-get update && sudo apt-get install -y libvpx-dev libopus-dev ffmpeg
       - run: corepack enable
       - run: make mvp-check

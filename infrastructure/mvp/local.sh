@@ -30,4 +30,4 @@ fi
 export MVP_MEDIA_IP="${MVP_MEDIA_IP:?Set MVP_MEDIA_IP to the host LAN IPv4 address}"
 compose up -d --wait
 curl -fsS --retry 10 --retry-all-errors --retry-delay 1 --max-time 3 http://127.0.0.1:17880/ >/dev/null
-exec bin/station-mvp -addr "127.0.0.1:${MVP_PORT:-8090}" -web frontend/apps/station/dist
+exec bin/station-mvp -worker bin/station-render -rpc 127.0.0.1:0 -addr "127.0.0.1:${MVP_PORT:-8090}" -web frontend/apps/station/dist

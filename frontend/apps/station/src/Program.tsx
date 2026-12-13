@@ -1,0 +1,142 @@
+import { useEffect, useRef, useState } from 'react';
+import { viewer, post } from './api';
+import { t } from './language';
+
+export function Program({ run }: { run: string }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [muted, setMuted] = useState(true);
+  const [status, setStatus] = useState<'loading' | 'playing' | 'error'>(
+    'loading'
+  );
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    const el = ref.current!;
+    const url = '/api/program/' + run + '/index.m3u8';
+    const id = crypto.randomUUID();
+    let active = true,
+      present = false,
+      cleanup = () => {};
+    let previous = -1;
+    const update = () => {
+      if (!viewer) return;
+      const playing =
+        !el.paused && el.readyState >= 2 && el.currentTime !== previous;
+      previous = el.currentTime;
+      if (present || playing)
+        void post('/api/presence', { run, id, active: playing }).catch(
+          () => {}
+        );
+      present = playing;
+    };
+    const leave = () => {
+      if (present)
+        navigator.sendBeacon(
+          '/api/presence',
+          JSON.stringify({ id, run, active: false })
+        );
+      present = false;
+    };
+    const timer = setInterval(update, 3000);
+    const timeout = setTimeout(() => {
+      if (!el.currentTime) setStatus('error');
+    }, 15000);
+    el.onplaying = () => {
+      clearTimeout(timeout);
+      setStatus('playing');
+      update();
+    };
+    el.oncanplay = () => {
+      if (el.paused && active) void el.play().catch(() => setStatus('error'));
+    };
+    el.onpause = leave;
+    el.onerror = () => setStatus('error');
+    window.addEventListener('pagehide', leave);
+    if (
+      !window.MediaSource &&
+      el.canPlayType('application/vnd.apple.mpegurl')
+    ) {
+      el.src = url;
+    } else {
+      void import('hls.js')
+        .then(({ default: Hls }) => {
+          if (!active) return;
+          if (!Hls.isSupported()) {
+            setStatus('error');
+            return;
+          }
+          const client = new Hls({
+            liveSyncDurationCount: 2,
+            liveMaxLatencyDurationCount: 5,
+            maxBufferLength: 6,
+          });
+          cleanup = () => client.destroy();
+          client.on(Hls.Events.ERROR, (_, data) => {
+            if (data.fatal) {
+              console.error(
+                'Program playback',
+                data.details,
+                data.error.message
+              );
+              setStatus('error');
+            }
+          });
+          client.loadSource(url);
+          client.attachMedia(el);
+        })
+        .catch((e) => {
+          console.error('Program start', e.message);
+          if (active) setStatus('error');
+        });
+    }
+    return () => {
+      active = false;
+      clearInterval(timer);
+      clearTimeout(timeout);
+      el.oncanplay = el.onplaying = el.onerror = el.onpause = null;
+      window.removeEventListener('pagehide', leave);
+      leave();
+      cleanup();
+      el.removeAttribute('src');
+      el.load();
+    };
+  }, [run, attempt]);
+  return (
+    <div className="program">
+      <video data-program ref={ref} muted={muted} playsInline autoPlay />
+      {status === 'loading' && (
+        <div className="notice">{t('Загрузка эфира…', 'Loading stream…')}</div>
+      )}
+      {status === 'error' && (
+        <button
+          className="notice"
+          onClick={() => {
+            setStatus('loading');
+            retry(attempt + 1);
+          }}
+        >
+          {t('Переподключиться', 'Reconnect')}
+        </button>
+      )}
+      {viewer && (
+        <div className="playerButtons">
+          <button
+            onClick={() => {
+              setMuted(!muted);
+              void ref.current?.play().catch(() => setStatus('error'));
+            }}
+          >
+            {muted ? t('Включить звук', 'Unmute') : t('Выключить звук', 'Mute')}
+          </button>
+          <button
+            aria-label={t('На весь экран', 'Fullscreen')}
+            onClick={() => {
+              void ref.current?.requestFullscreen?.();
+            }}
+          >
+            ⛶
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

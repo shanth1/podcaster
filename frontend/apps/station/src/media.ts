@@ -1,13 +1,16 @@
+import { t } from './language';
 import { Room, RoomEvent, Track } from 'livekit-client';
 import type { Ticket } from './api';
 
 export type Source = { id: 'host' | 'guest'; stream: MediaStream };
-export type Stage = { sources: Source[]; viewers: number };
-export const emptyStage: Stage = { sources: [], viewers: 0 };
+export type Stage = { sources: Source[] };
+export const emptyStage: Stage = { sources: [] };
 
 export async function preview(audioOnly: boolean) {
   if (!navigator.mediaDevices?.getUserMedia)
-    throw new Error('Откройте студию через HTTPS или localhost.');
+    throw new Error(
+      t('Откройте студию через HTTPS или localhost.', 'Use HTTPS or localhost.')
+    );
   try {
     return await navigator.mediaDevices.getUserMedia({
       video: audioOnly
@@ -26,8 +29,14 @@ export async function preview(audioOnly: boolean) {
   } catch {
     throw new Error(
       audioOnly
-        ? 'Проверьте микрофон и разрешения браузера.'
-        : 'Проверьте доступ к камере и микрофону или выберите «Только звук».'
+        ? t(
+            'Проверьте микрофон и разрешения браузера.',
+            'Check your microphone permissions.'
+          )
+        : t(
+            'Проверьте доступ к камере и микрофону или выберите «Только звук».',
+            'Check permissions or select Audio only.'
+          )
     );
   }
 }
@@ -42,7 +51,7 @@ export class Session {
   private sources: Source[] = [];
 
   constructor(
-    public readonly runId: string,
+    public readonly call: string,
     private readonly update: (s: Stage) => void,
     private readonly lost: () => void
   ) {
@@ -60,14 +69,7 @@ export class Session {
   private refresh = () => {
     if (this.closed) return;
     const sources: Source[] = [];
-    let viewers = this.room.localParticipant.identity.startsWith('viewer-')
-      ? 1
-      : 0;
     for (const peer of this.room.remoteParticipants.values()) {
-      if (peer.identity.startsWith('viewer-')) {
-        viewers++;
-        continue;
-      }
       if (peer.identity !== 'guest' && peer.identity !== 'host') continue;
       const tracks: MediaStreamTrack[] = [];
       for (const pub of peer.trackPublications.values()) {
@@ -88,7 +90,7 @@ export class Session {
     }
     sources.sort((a, b) => b.id.localeCompare(a.id));
     this.sources = sources;
-    this.update({ sources, viewers });
+    this.update({ sources });
   };
 
   async connect(ticket: Ticket, stream?: MediaStream) {
@@ -105,6 +107,7 @@ export class Session {
             track.kind === 'video'
               ? Track.Source.Camera
               : Track.Source.Microphone,
+          videoCodec: 'vp8',
           simulcast: false,
           videoEncoding: { maxBitrate: 1800000, maxFramerate: 25 },
         });

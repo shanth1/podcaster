@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -10,10 +12,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"os/signal"
 	"syscall"
 	"time"
 
+	"github.com/shanth1/podcaster/station/internal/room"
 	"github.com/shanth1/podcaster/station/mvp/internal/rtc"
 	"github.com/shanth1/podcaster/station/mvp/internal/studio"
 )
@@ -34,6 +38,8 @@ func main() {
 func run() error {
 	addr := flag.String("addr", "127.0.0.1:8090", "HTTP listen address")
 	web := flag.String("web", "frontend/apps/station/dist", "built station assets")
+	worker := flag.String("worker", "", "optional local renderer executable")
+	rpcAddr := flag.String("rpc", "127.0.0.1:18091", "renderer gRPC address")
 	flag.Parse()
 	host, _, err := net.SplitHostPort(*addr)
 	if err != nil {
@@ -56,9 +62,38 @@ func run() error {
 	if _, err := fs.Stat(assets, "index.html"); err != nil {
 		return fmt.Errorf("build frontend first: %w", err)
 	}
-	bridge := rtc.New(env("LIVEKIT_API", "http://127.0.0.1:17880"), "station", secret)
-	app := studio.New(studio.Config{Web: assets, SignalURL: signalURL, StudioKey: key, Secure: remote}, bridge)
+	var site struct {
+		Room string
+		Chat bool
+	}
+	raw, err := fs.ReadFile(assets, "site.json")
+	if err != nil || json.Unmarshal(raw, &site) != nil {
+		return fmt.Errorf("build the station site first")
+	}
+	if _, err = room.New([]string{site.Room}); err != nil {
+		return err
+	}
+	workerKey := os.Getenv("WORKER_KEY")
+	if *worker != "" && !remote && workerKey == "" {
+		workerKey = rand.Text() + rand.Text()
+	}
+	if len(workerKey) < 32 {
+		return fmt.Errorf("WORKER_KEY requires at least 32 characters")
+	}
+	watch := os.Getenv("WATCH_KEY")
+	if watch != "" && (len(watch) < 16 || key == "" || key == watch) {
+		return fmt.Errorf("WATCH_KEY requires 16+ characters and a separate STUDIO_KEY")
+	}
+	bridge := rtc.New("station", secret)
+	app := studio.New(studio.Config{Web: assets, SignalURL: signalURL, StudioKey: key, WatchKey: watch, Secure: remote, Room: site.Room, Chat: site.Chat}, bridge, env("RENDER_SIGNAL_URL", signalURL), workerKey, env("RECORDINGS_DIR", "recordings"))
 	defer app.Close()
+	rpc, err := net.Listen("tcp", *rpcAddr)
+	if err != nil {
+		return err
+	}
+	defer rpc.Close()
+	service := app.Bus().RPC()
+	defer service.Stop()
 	listener, err := net.Listen("tcp", *addr)
 	if err != nil {
 		return err
@@ -66,7 +101,28 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	server := &http.Server{Handler: app, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: time.Minute, BaseContext: func(net.Listener) context.Context { return ctx }}
-	done := make(chan error, 1)
+	done := make(chan error, 3)
+	go func() { done <- service.Serve(rpc) }()
+	if *worker != "" {
+		cmd := exec.Command(*worker)
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "TMPDIR=" + os.TempDir(), "WORKER_KEY=" + workerKey, "WORKER_URL=http://" + rpc.Addr().String()}
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		exited := make(chan struct{})
+		go func() { err := cmd.Wait(); close(exited); done <- fmt.Errorf("local renderer exited: %v", err) }()
+		defer func() {
+			cmd.Process.Signal(syscall.SIGTERM)
+			select {
+			case <-exited:
+			case <-time.After(5 * time.Second):
+				cmd.Process.Kill()
+				<-exited
+			}
+		}()
+	}
 	go func() { done <- server.Serve(listener) }()
 	fmt.Printf("Podcaster MVP · http://%s/studio\n", listener.Addr())
 	select {

@@ -1,4 +1,5 @@
 import { subscribe } from '../../../../internal/station/web/feed.js';
+import { t } from './language';
 
 export const role =
   location.pathname === '/studio'
@@ -6,48 +7,87 @@ export const role =
     : location.pathname === '/guest'
       ? 'guest'
       : 'viewer';
-export const names = { host: 'Ведущий', guest: 'Гость', viewer: 'Зритель' };
+export const host = role === 'host',
+  viewer = role === 'viewer';
+export const names = {
+  get host() {
+    return t('Ведущий', 'Host');
+  },
+  get guest() {
+    return t('Гость', 'Guest');
+  },
+  get viewer() {
+    return t('Зритель', 'Viewer');
+  },
+};
+export type Config = {
+  authorized: boolean;
+  access: boolean;
+  room: string;
+  scenes: { id: string; name: string; en: string }[];
+};
 export type Run = {
   phase: 'idle' | 'starting' | 'live' | 'stopping' | 'ended' | 'failed';
   runId?: string;
 };
-export type Ticket = { url: string; token: string; runId: string };
-export const base = '/api/rooms/studio';
-
-const errors: Record<string, string> = {
-  invalid_key: 'Проверьте ключ студии.',
-  invalid_invite:
-    'Ссылка недействительна или уже использована. Запросите новую у ведущего.',
-  offline: 'Эфир сейчас недоступен.',
-  occupied: 'В этой студии уже идёт эфир.',
-  stale_run: 'Этот эфир уже завершён.',
-  host_required: 'Требуется ключ студии. Обновите страницу и войдите снова.',
-  media_unavailable: 'Медиасервер недоступен.',
-  invalid_role: 'Нет доступа к этой роли. Перезайдите в комнату.',
+export type Ticket = { url: string; token: string; call: string };
+export type Mix = {
+  scene: string;
+  host: number;
+  guest: number;
+  revision: number;
+  applied: number;
+  fallback: boolean;
 };
+export type Desk = { mix: Mix; viewers: number; record: string; call: string };
+export const base = '/api/rooms/' + __SITE__.room;
 
-export async function post<T = void>(
-  path: string,
-  body: object = {}
-): Promise<T> {
+export async function request<T>(path: string, body?: object): Promise<T> {
   const response = await fetch(path, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Idempotency-Key': crypto.randomUUID(),
-    },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(10000),
+    method: body ? 'POST' : 'GET',
+    headers: body
+      ? {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': crypto.randomUUID(),
+        }
+      : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(8000),
   });
   if (response.status === 204) return undefined as T;
   const data = await response.json();
-  if (!response.ok)
+  if (!response.ok) {
+    const errors: Record<string, string> = {
+      invalid_key: t('Проверьте ключ доступа.', 'Check your access key.'),
+      invalid_invite: t(
+        'Ссылка недействительна или уже использована. Запросите новую у ведущего.',
+        'Ask the host for a new invitation.'
+      ),
+      occupied: t('В студии уже идёт эфир.', 'Studio is on air.'),
+      stale_run: t('Эфир уже завершён.', 'This broadcast ended.'),
+      host_required: t(
+        'Войдите в студию повторно.',
+        'Sign in to the studio again.'
+      ),
+      invalid_mix: t(
+        'Настройки изменились. Попробуйте ещё раз.',
+        'Settings changed. Try again.'
+      ),
+      slow_down: t(
+        'Слишком часто. Подождите несколько секунд.',
+        'Please wait a few seconds.'
+      ),
+    };
     throw new Error(
-      errors[data.error] || 'Команда не выполнена. Попробуйте ещё раз.'
+      errors[data.error] ||
+        t('Нет доступа. Обновите страницу.', 'Access denied. Reload the page.')
     );
+  }
   return data;
 }
-
+export function post<T = void>(path: string, body: object = {}) {
+  return request<T>(path, body);
+}
 export function listen<T>(
   part: 'broadcast' | 'messages',
   update: (value: T) => void,

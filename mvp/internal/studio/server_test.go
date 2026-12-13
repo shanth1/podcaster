@@ -1,7 +1,6 @@
 package studio
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,23 +8,15 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
-
-	"github.com/shanth1/podcaster/station/internal/broadcast"
 )
 
-type controlledMedia struct{ ready chan func() }
-
-func (m controlledMedia) Run(ctx context.Context, job broadcast.Job, ready func()) error {
-	m.ready <- ready
-	<-ctx.Done()
-	return nil
-}
+type controlledMedia struct{}
 
 func (m controlledMedia) Token(run, role string) (string, error) { return run + "/" + role, nil }
 
 func TestStudioLifecycle(t *testing.T) {
-	m := controlledMedia{make(chan func(), 1)}
-	s := New(Config{Web: fstest.MapFS{}, StudioKey: "test-studio", Secure: true}, m)
+	m := controlledMedia{}
+	s := New(Config{Web: fstest.MapFS{}, StudioKey: "test-studio", Secure: true, Room: "studio", Chat: true}, m, "", "", t.TempDir())
 	defer s.Close()
 	post := func(path, body string, cookie *http.Cookie, status int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -55,20 +46,10 @@ func TestStudioLifecycle(t *testing.T) {
 	if !host.HttpOnly || !host.Secure {
 		t.Fatal("invalid cookie policy")
 	}
-	id := value(post("/api/studio/start", "", host, 200), "runId")
-	prefix := "/api/studio/" + id
-	post("/api/viewer", "", nil, 409)
-	post(prefix+"/invite", "", host, 409)
-	ready := <-m.ready
-	ready()
-	if value(post("/api/viewer", "", nil, 200), "token") != id+"/viewer" {
-		t.Fatal("wrong viewer role")
-	}
-	post(prefix+"/resume", "", nil, 403)
-	post(prefix+"/resume", "", host, 200)
-	post("/api/studio/stale/stop", "", host, 409)
-	post(prefix+"/invite", "", nil, 403)
-	issue := func() string { return `{"code":"` + value(post(prefix+"/invite", "", host, 201), "code") + `"}` }
+	post("/api/studio/join", "", nil, 403)
+	post("/api/studio/join", "", host, 200)
+	post("/api/studio/invite", "", nil, 403)
+	issue := func() string { return `{"code":"` + value(post("/api/studio/invite", "", host, 201), "code") + `"}` }
 	expired := issue()
 	s.invite.expires = time.Now().Add(-time.Minute)
 	post("/api/guest", expired, nil, 403)
@@ -78,13 +59,25 @@ func TestStudioLifecycle(t *testing.T) {
 	guest := post("/api/guest", code, nil, 200).Result().Cookies()[0]
 	post("/api/guest", code, nil, 403)
 	post("/api/guest", "{}", guest, 200)
+	var st struct{ RunID string }
+	if err := json.Unmarshal(post("/api/studio/start", "", host, 202).Body.Bytes(), &st); err != nil || st.RunID == "" {
+		t.Fatal("no run")
+	}
+	prefix := "/api/studio/" + st.RunID
+	post("/api/studio/stale/stop", "", host, 409)
+	post("/api/studio/close", "", host, 409)
 	post(prefix+"/stop", "", guest, 403)
+	post("/api/studio/mix", "{}", guest, 403)
+	post("/api/studio/mix", `{"scene":"bad","revision":1}`, host, 409)
+	post("/api/studio/mix", `{"scene":"cube","revision":1,"host":100,"guest":0}`, host, 200)
 	chat := "/api/rooms/studio/messages"
 	post(chat, `{"text":"test","role":"host"}`, guest, 400)
 	post(chat, `{"text":"test","role":"guest"}`, guest, 201)
 	post(chat, `{"text":"test","role":"viewer"}`, nil, 201)
 	post(prefix+"/stop", "", host, 202)
-	post("/api/guest", "{}", guest, 409)
-	post("/api/viewer", "", nil, 409)
-	post(chat, `{"text":"test","role":"guest"}`, guest, 400)
+	post("/api/guest", "{}", guest, 200)
+	for i := 0; i < 5; i++ {
+		post(chat, `{"text":"ok"}`, nil, 201)
+	}
+	post(chat, `{"text":"later"}`, nil, 429)
 }

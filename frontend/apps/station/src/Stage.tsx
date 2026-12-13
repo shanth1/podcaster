@@ -1,3 +1,4 @@
+import { t } from './language';
 import { useEffect, useRef, useState } from 'react';
 import { names } from './api';
 import type { Source } from './media';
@@ -21,7 +22,12 @@ function MicrophoneLevel({ stream }: { stream: MediaStream }) {
       void context.close();
     };
   }, [stream]);
-  return <meter ref={meter} aria-label="Уровень микрофона" />;
+  return (
+    <meter
+      ref={meter}
+      aria-label={t('Уровень микрофона', 'Microphone level')}
+    />
+  );
 }
 
 export function Tile({
@@ -62,11 +68,11 @@ export function Tile({
         title={names[source.id]}
       />
       {!source.stream.getVideoTracks().length && (
-        <div className="audioOnly">◉ Только звук</div>
+        <div className="audioOnly">◉ {t('Только звук', 'Audio only')}</div>
       )}
       <span>
         {names[source.id]}
-        {local ? ' · Вы' : ''}
+        {local ? t(' · Вы', ' · You') : ''}
         {local && <MicrophoneLevel stream={source.stream} />}
       </span>
       {blocked && (
@@ -79,7 +85,7 @@ export function Tile({
               .catch(() => setBlocked(true))
           }
         >
-          Воспроизвести
+          {t('Воспроизвести', 'Play')}
         </button>
       )}
     </div>

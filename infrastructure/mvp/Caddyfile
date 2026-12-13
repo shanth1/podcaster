@@ -1,4 +1,5 @@
 {$WEB_DOMAIN} {
+    reverse_proxy /podcaster.v1.Render/* h2c://web:18091
     reverse_proxy web:8090
 }
 

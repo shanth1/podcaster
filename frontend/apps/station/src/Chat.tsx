@@ -1,3 +1,4 @@
+import { t } from './language';
 import { useState, useRef, useEffect } from 'react';
 import { role, names, base, listen, post } from './api';
 
@@ -36,8 +37,12 @@ export function Chat({ joined }: { joined: boolean }) {
         role: role === 'guest' && !joined ? 'viewer' : role,
       });
       setText('');
-    } catch {
-      setError('Не удалось отправить сообщение.');
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : t('Не удалось отправить сообщение.', 'Message failed.')
+      );
     } finally {
       setBusy(false);
     }
@@ -45,10 +50,15 @@ export function Chat({ joined }: { joined: boolean }) {
   return (
     <aside>
       <h2>
-        Чат эфира <span>{offline ? 'Нет связи' : items.length}</span>
+        {t('Чат эфира', 'Live chat')}{' '}
+        <span>{offline ? t('Нет связи', 'Offline') : items.length}</span>
       </h2>
       <div className="messages" role="log" ref={log}>
-        {!items.length && <p className="muted">Начните разговор в чате</p>}
+        {!items.length && (
+          <p className="muted">
+            {t('Начните разговор в чате', 'Start a conversation')}
+          </p>
+        )}
         {items.map((m) => (
           <p key={m.id}>
             <b className={m.role}>{names[m.role]}</b> {m.text}
@@ -58,8 +68,8 @@ export function Chat({ joined }: { joined: boolean }) {
       {error && <small role="alert">{error}</small>}
       <form onSubmit={send}>
         <input
-          placeholder="Сообщение"
-          aria-label="Сообщение"
+          placeholder={t('Сообщение', 'Message')}
+          aria-label={t('Сообщение', 'Message')}
           value={text}
           onChange={(e) => setText(e.target.value)}
           maxLength={400}
@@ -68,7 +78,7 @@ export function Chat({ joined }: { joined: boolean }) {
         <button
           className="primary"
           disabled={!text.trim() || busy}
-          aria-label="Отправить"
+          aria-label={t('Отправить', 'Send')}
         >
           ↑
         </button>

@@ -2,7 +2,7 @@ package rtc
 
 import (
 	"crypto/rand"
-	"strings"
+
 	"testing"
 
 	"github.com/livekit/protocol/auth"
@@ -10,8 +10,8 @@ import (
 
 func TestRoleGrants(t *testing.T) {
 	secret := rand.Text() + rand.Text()
-	b := New("http://localhost", "station", secret)
-	for _, role := range []string{"viewer", "host", "guest"} {
+	b := New("station", secret)
+	for _, role := range []string{"renderer", "host", "guest"} {
 		t.Run(role, func(t *testing.T) {
 			raw, err := b.Token("abc", role)
 			if err != nil {
@@ -26,19 +26,19 @@ func TestRoleGrants(t *testing.T) {
 				t.Fatal(err)
 			}
 			g := grants.Video
-			if g.Room != "program-abc" || !g.RoomJoin || g.RoomAdmin || g.RoomCreate || !*g.CanSubscribe || *g.CanPublishData {
+			if g.Room != "call-abc" || !g.RoomJoin || g.RoomAdmin || g.RoomCreate || !*g.CanSubscribe || *g.CanPublishData {
 				t.Fatal("unexpected room permissions")
 			}
-			if role == "viewer" {
-				if *g.CanPublish || len(g.CanPublishSources) != 0 || !strings.HasPrefix(grants.Identity, "viewer-") {
-					t.Fatal("unexpected viewer grant")
+			if role == "renderer" {
+				if *g.CanPublish || len(g.CanPublishSources) != 0 || grants.Identity != "renderer" {
+					t.Fatal("unexpected renderer grant")
 				}
 			} else if !*g.CanPublish || len(g.CanPublishSources) != 2 || grants.Identity != role {
 				t.Fatal("invalid speaker grant")
 			}
 		})
 	}
-	if _, err := b.Token("abc", "invalid"); err == nil {
+	if _, err := b.Token("abc", "viewer"); err == nil {
 		t.Fatal("accepted invalid role")
 	}
 }

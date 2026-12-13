@@ -4,14 +4,33 @@ services:
     build:
       context: ../..
       dockerfile: infrastructure/mvp/Dockerfile
+      target: web
+      args:
+        STATION_SITE: ${STATION_SITE:-default}
     environment:
       STUDIO_KEY: ${STUDIO_KEY:?set STUDIO_KEY}
-      LIVEKIT_API: http://livekit:7880
+      WORKER_KEY: ${WORKER_KEY:?set WORKER_KEY}
+      WATCH_KEY: ${WATCH_KEY:-}
+      RENDER_SIGNAL_URL: ${RENDER_SIGNAL_URL:-ws://livekit:7880}
+      RECORDINGS_DIR: /recordings
       LIVEKIT_URL: wss://${RTC_DOMAIN:?set RTC_DOMAIN}
       LIVEKIT_SECRET: ${LIVEKIT_SECRET:?set LIVEKIT_SECRET}
+    volumes:
+      - ./recordings:/recordings
     restart: unless-stopped
     depends_on:
       - livekit
+  render:
+    build:
+      context: ../..
+      dockerfile: infrastructure/mvp/Dockerfile
+      target: renderer
+    environment:
+      WORKER_KEY: ${WORKER_KEY:?set WORKER_KEY}
+      WORKER_URL: http://web:18091
+    depends_on:
+      - web
+    restart: unless-stopped
   livekit:
     image: livekit/livekit-server:v1.13.11
     command: --config /etc/livekit.yaml

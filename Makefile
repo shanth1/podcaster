@@ -57,8 +57,10 @@ dev-down:
 	$(COMPOSE) down
 
 mvp-build:
+	@command -v ffmpeg >/dev/null || (echo "Install FFmpeg, libvpx and opus"; exit 1)
 	cd frontend && yarn install --immutable && yarn workspace @app/station build
 	cd mvp && CGO_ENABLED=0 go build -mod=readonly -trimpath -o ../bin/station-mvp .
+	cd mvp && go build -mod=readonly -trimpath -o ../bin/station-render ./cmd/render
 
 mvp: mvp-build
 	MVP_PORT="$(MVP_PORT)" sh infrastructure/mvp/local.sh

@@ -1,0 +1,29 @@
+syntax = "proto3";
+package podcaster.v1;
+option go_package = "github.com/shanth1/podcaster/station/mvp/internal/wire";
+
+service Render {
+  rpc Poll(Worker) returns (Job);
+  rpc Report(Output) returns (Ack);
+}
+message Worker { string id = 1; }
+message Job {
+  string id = 1;
+  string lease = 2;
+  string url = 3;
+  string token = 4;
+  string scene = 5;
+  int32 host = 6;
+  int32 guest = 7;
+  uint64 revision = 8;
+}
+message Output {
+  string id = 1;
+  string lease = 2;
+  uint64 sequence = 3;
+  uint64 applied = 4;
+  bytes segment = 5;
+  string failure = 6;
+  bool fallback = 7;
+}
+message Ack {}
