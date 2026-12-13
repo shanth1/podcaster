@@ -97,6 +97,8 @@ func Run(parent context.Context, job *atomic.Pointer[wire.Job], report Sink) err
 	}
 	images, sounds := pipe(videoIn, 6), pipe(writer, 6)
 	defer func() { cancel(); writers.Wait() }()
+	composite := newCompositor(ctx, os.Getenv("BEVY_RENDERER"))
+	defer composite.close()
 	start := time.Now()
 	last := start
 	for n := 0; ctx.Err() == nil; n++ {
@@ -120,7 +122,9 @@ func Run(parent context.Context, job *atomic.Pointer[wire.Job], report Sink) err
 		} else if time.Since(last) > time.Minute {
 			return errors.New("empty studio")
 		}
-		paint(frameData, layout, sources, n)
+		if !composite.draw(frameData, layout, sources, n) {
+			ok = false
+		}
 		select {
 		case sounds <- sound:
 		case <-ctx.Done():
