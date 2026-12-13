@@ -28,6 +28,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24.13.0
-      - run: sudo apt-get update && sudo apt-get install -y libvpx-dev libopus-dev ffmpeg
+      - run: sudo apt-get update && sudo apt-get install -y libvpx-dev libopus-dev ffmpeg protobuf-compiler
       - run: corepack enable
+      - run: make mvp-proto
+      - run: git diff --exit-code -I '^// .*protoc[[:space:]]*v' -- mvp/internal/wire
       - run: make mvp-check

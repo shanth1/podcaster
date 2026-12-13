@@ -6,7 +6,7 @@ COMPOSE = docker compose -f infrastructure/docker-compose.yml
 
 MVP_PORT ?= 8090
 
-.PHONY: help build local lite test race check dev dev-down mvp mvp-build mvp-down mvp-check mvp-browser
+.PHONY: help build local lite test race check dev dev-down mvp mvp-build mvp-down mvp-check mvp-browser mvp-proto
 help:
 	@echo "local     Go simulator, embedded UI and chat"
 	@echo "lite      Go simulator without chat"
@@ -75,3 +75,8 @@ mvp-check: check mvp-build
 
 mvp-browser:
 	MVP_URL="http://127.0.0.1:$(MVP_PORT)" python3 tests/browser/mvp.py
+
+mvp-proto:
+	GOBIN="$(CURDIR)/tmp/tools" go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.11
+	GOBIN="$(CURDIR)/tmp/tools" go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
+	PATH="$(CURDIR)/tmp/tools:$$PATH" protoc --go_out=paths=source_relative:. --go-grpc_out=paths=source_relative:. mvp/internal/wire/render.proto

@@ -55,7 +55,7 @@ func serve(ctx context.Context, client wire.RenderClient) error {
 	worker := &wire.Worker{Id: rand.Text()}
 	var current atomic.Pointer[wire.Job]
 	var cancel context.CancelFunc
-	var done chan error
+	var done <-chan error
 	report := func(ctx context.Context, out *wire.Output) error {
 		var err error
 		for i := 0; i < 3; i++ {
@@ -121,11 +121,18 @@ func serve(ctx context.Context, client wire.RenderClient) error {
 			}
 			previous = job.Lease
 			current.Store(job)
-			var run context.Context
-			run, cancel = context.WithCancel(ctx)
-			done = make(chan error, 1)
 			fmt.Printf("Rendering %s\n", job.Id)
-			go func(result chan error) { result <- render.Run(run, &current, report) }(done)
+			done, cancel = start(ctx, &current, report)
 		}
 	}
+}
+
+func start(ctx context.Context, job *atomic.Pointer[wire.Job], sink render.Sink) (<-chan error, context.CancelFunc) {
+	run, cancel := context.WithCancel(ctx)
+	result := make(chan error, 1)
+	go func() {
+		defer cancel()
+		result <- render.Run(run, job, sink)
+	}()
+	return result, cancel
 }

@@ -1,14 +1,15 @@
 package studio
 
 import (
-	"github.com/shanth1/podcaster/station/internal/broadcast"
-	"github.com/shanth1/podcaster/station/internal/httpapi"
-	"github.com/shanth1/podcaster/station/mvp/internal/program"
 	"net"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/shanth1/podcaster/station/internal/broadcast"
+	"github.com/shanth1/podcaster/station/internal/httpapi"
+	"github.com/shanth1/podcaster/station/mvp/internal/program"
 )
 
 func (s *Server) start(w http.ResponseWriter, r *http.Request) {
@@ -27,6 +28,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	}
 	httpapi.JSON(w, 202, st)
 }
+
 func (s *Server) stop(w http.ResponseWriter, r *http.Request) {
 	st, err := s.runs.Stop(s.cfg.Room, r.PathValue("run"))
 	if err != nil {
@@ -35,6 +37,7 @@ func (s *Server) stop(w http.ResponseWriter, r *http.Request) {
 	}
 	httpapi.JSON(w, 202, st)
 }
+
 func (s *Server) mix(w http.ResponseWriter, r *http.Request) {
 	var input program.Mix
 	if !httpapi.Decode(w, r, &input) {
@@ -46,10 +49,12 @@ func (s *Server) mix(w http.ResponseWriter, r *http.Request) {
 	}
 	s.desk(w, r)
 }
+
 func (s *Server) desk(w http.ResponseWriter, r *http.Request) {
 	m, v, state := s.bus.Snapshot()
 	httpapi.JSON(w, 200, map[string]any{"mix": m, "viewers": v, "record": state, "call": s.call.Load()})
 }
+
 func (s *Server) record(w http.ResponseWriter, r *http.Request) {
 	var input struct{ Start bool }
 	if !httpapi.Decode(w, r, &input) {
@@ -61,6 +66,7 @@ func (s *Server) record(w http.ResponseWriter, r *http.Request) {
 	}
 	s.desk(w, r)
 }
+
 func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	path := s.bus.File()
 	if path == "" {
@@ -71,6 +77,7 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "video/mp2t")
 	http.ServeFile(w, r, path)
 }
+
 func (s *Server) program(w http.ResponseWriter, r *http.Request) {
 	run := r.PathValue("run")
 	st, _, _ := s.runs.Snapshot(s.cfg.Room)
@@ -86,6 +93,7 @@ func (s *Server) program(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", typ)
 	w.Write(data)
 }
+
 func (s *Server) presence(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		ID, Run string
@@ -104,7 +112,7 @@ type limiter struct {
 	counts map[string]int
 }
 
-func (l *limiter) allow(r *http.Request, proxied bool) bool {
+func (l *limiter) allow(r *http.Request, proxied bool, at time.Time) bool {
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
 	if proxied {
 		parts := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
@@ -114,7 +122,7 @@ func (l *limiter) allow(r *http.Request, proxied bool) bool {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	now := time.Now().Unix() / 5
+	now := at.Unix() / 5
 	if l.counts == nil || l.epoch != now {
 		l.counts = map[string]int{}
 		l.epoch = now

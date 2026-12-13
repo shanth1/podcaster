@@ -34,6 +34,7 @@ type segment struct {
 
 type session struct {
 	id, worker, lease string
+	token             string
 	last              time.Time
 	segments          []segment
 	failed            chan error
@@ -120,15 +121,14 @@ func (b *Bus) Poll(ctx context.Context, w *wire.Worker) (*wire.Job, error) {
 	}
 	msg := &wire.Job{Id: s.id, Lease: s.lease, Scene: b.mix.Scene, Host: b.mix.Host, Guest: b.mix.Guest, Revision: b.mix.Revision}
 	if s.worker == "" {
-		s.worker = w.Id
-	}
-	// Return a fresh ticket on repeat polls as the initial response can be lost.
-	token, err := b.ticket()
-	if err != nil {
-		return nil, err
+		token, err := b.ticket()
+		if err != nil {
+			return nil, err
+		}
+		s.worker, s.token = w.Id, token
 	}
 	msg.Url = b.url
-	msg.Token = token
+	msg.Token = s.token
 	return msg, nil
 }
 
@@ -197,6 +197,7 @@ func (b *Bus) Configure(m Mix) bool {
 	b.mix.Revision++
 	return true
 }
+
 func (b *Bus) Snapshot() (Mix, int, string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -208,6 +209,7 @@ func (b *Bus) Snapshot() (Mix, int, string) {
 	state, _ := b.rec.status()
 	return b.mix, len(b.viewers), state
 }
+
 func (b *Bus) Presence(id, run string, active bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -220,6 +222,7 @@ func (b *Bus) Presence(id, run string, active bool) {
 		b.viewers[id] = time.Now()
 	}
 }
+
 func (b *Bus) Record(run string, start bool) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -232,7 +235,9 @@ func (b *Bus) Record(run string, start bool) bool {
 	b.rec.stop()
 	return true
 }
+
 func (b *Bus) File() string { _, p := b.rec.status(); return p }
+
 func (b *Bus) Read(run, name string) ([]byte, string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

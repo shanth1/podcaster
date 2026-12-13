@@ -48,6 +48,7 @@ func load() []Scene {
 	slices.SortFunc(out, func(a, b Scene) int { return strings.Compare(a.ID, b.ID) })
 	return out
 }
+
 func Find(id string) (Scene, bool) {
 	for _, s := range Catalog {
 		if s.ID == id {

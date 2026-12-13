@@ -84,7 +84,7 @@ func run() error {
 	if watch != "" && (len(watch) < 16 || key == "" || key == watch) {
 		return fmt.Errorf("WATCH_KEY requires 16+ characters and a separate STUDIO_KEY")
 	}
-	bridge := rtc.New("station", secret)
+	bridge := rtc.New(env("LIVEKIT_API", "http://127.0.0.1:17880"), "station", secret)
 	app := studio.New(studio.Config{Web: assets, SignalURL: signalURL, StudioKey: key, WatchKey: watch, Secure: remote, Room: site.Room, Chat: site.Chat}, bridge, env("RENDER_SIGNAL_URL", signalURL), workerKey, env("RECORDINGS_DIR", "recordings"))
 	defer app.Close()
 	rpc, err := net.Listen("tcp", *rpcAddr)

@@ -81,6 +81,7 @@ func (r *recording) stop() {
 		close(r.queue)
 	}
 }
+
 func (r *recording) status() (string, string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

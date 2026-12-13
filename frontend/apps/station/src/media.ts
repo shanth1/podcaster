@@ -57,7 +57,8 @@ export class Session {
   ) {
     this.room
       .on(RoomEvent.TrackSubscribed, this.refresh)
-      .on(RoomEvent.TrackUnsubscribed, this.refresh)
+      .on(RoomEvent.TrackUnsubscribed, () => queueMicrotask(this.refresh))
+      .on(RoomEvent.TrackUnpublished, () => queueMicrotask(this.refresh))
       .on(RoomEvent.ParticipantConnected, this.refresh)
       .on(RoomEvent.ParticipantDisconnected, this.refresh)
       .on(RoomEvent.Reconnected, this.refresh)
@@ -102,18 +103,22 @@ export class Session {
     if (stream) {
       for (const track of stream.getTracks()) {
         if (this.closed) return;
-        await this.room.localParticipant.publishTrack(track, {
-          source:
-            track.kind === 'video'
-              ? Track.Source.Camera
-              : Track.Source.Microphone,
-          videoCodec: 'vp8',
-          simulcast: false,
-          videoEncoding: { maxBitrate: 1800000, maxFramerate: 25 },
-        });
+        await this.publish(track);
       }
     }
     this.refresh();
+  }
+  publish(track: MediaStreamTrack) {
+    return this.room.localParticipant.publishTrack(track, {
+      source:
+        track.kind === 'video' ? Track.Source.Camera : Track.Source.Microphone,
+      videoCodec: 'vp8',
+      simulcast: false,
+      videoEncoding: { maxBitrate: 1800000, maxFramerate: 25 },
+    });
+  }
+  async unpublish(track: MediaStreamTrack) {
+    await this.room.localParticipant.unpublishTrack(track, false);
   }
   close() {
     this.closed = true;

@@ -2,7 +2,6 @@ package rtc
 
 import (
 	"crypto/rand"
-
 	"testing"
 
 	"github.com/livekit/protocol/auth"
@@ -10,7 +9,7 @@ import (
 
 func TestRoleGrants(t *testing.T) {
 	secret := rand.Text() + rand.Text()
-	b := New("station", secret)
+	b := New("http://localhost", "station", secret)
 	for _, role := range []string{"renderer", "host", "guest"} {
 		t.Run(role, func(t *testing.T) {
 			raw, err := b.Token("abc", role)

@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { useState, useEffect } from 'react';
 import {
+  AccessLost,
   host,
   viewer,
   role,
@@ -44,7 +45,7 @@ export function App() {
   const [muted, setMuted] = useState(false);
   const [invitation, setInvitation] = useState('');
   const [copied, setCopied] = useState('');
-  const call = useCall(desk?.call, setError);
+  const call = useCall(desk?.call, setError, !!config && !config.access);
   const live = run.phase === 'live';
   const active = live || run.phase === 'starting';
   const allowed = !!config && (host ? config.authorized : config.access);
@@ -87,7 +88,15 @@ export function App() {
           setDesk((old) =>
             old && old.mix.revision > info.mix.revision ? old : info
           );
-      } catch {
+      } catch (e) {
+        if (!stopped && e instanceof AccessLost) {
+          setDesk(undefined);
+          setConfig(
+            (old) => old && { ...old, authorized: false, access: false }
+          );
+          setRun({ phase: 'idle' });
+          setError(e.message);
+        }
         if (!stopped) setOffline(true);
       }
       if (!stopped) timer = window.setTimeout(poll, viewer ? 3000 : 1000);
@@ -309,13 +318,14 @@ export function App() {
                           ? t('Выключить микрофон', 'Mute microphone')
                           : t('Включить микрофон', 'Unmute microphone')}
                       </button>
-                      {!!call.local.getVideoTracks().length && (
-                        <button onClick={call.toggleCamera}>
-                          {call.camera
-                            ? t('Скрыть видео', 'Hide video')
-                            : t('Показать видео', 'Show video')}
-                        </button>
-                      )}
+                      <button
+                        disabled={busy}
+                        onClick={() => execute(call.toggleCamera)}
+                      >
+                        {call.camera
+                          ? t('Выключить камеру', 'Disable camera')
+                          : t('Включить камеру', 'Enable camera')}
+                      </button>
                       {!call.joined && (
                         <button disabled={busy} onClick={() => execute(join)}>
                           {t('Войти в звонок', 'Join call')}

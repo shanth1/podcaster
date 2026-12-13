@@ -11,6 +11,7 @@ services:
       STUDIO_KEY: ${STUDIO_KEY:?set STUDIO_KEY}
       WORKER_KEY: ${WORKER_KEY:?set WORKER_KEY}
       WATCH_KEY: ${WATCH_KEY:-}
+      LIVEKIT_API: http://livekit:7880
       RENDER_SIGNAL_URL: ${RENDER_SIGNAL_URL:-ws://livekit:7880}
       RECORDINGS_DIR: /recordings
       LIVEKIT_URL: wss://${RTC_DOMAIN:?set RTC_DOMAIN}

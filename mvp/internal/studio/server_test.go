@@ -12,6 +12,8 @@ import (
 
 type controlledMedia struct{}
 
+func (controlledMedia) CloseCall(string) error { return nil }
+
 func (m controlledMedia) Token(run, role string) (string, error) { return run + "/" + role, nil }
 
 func TestStudioLifecycle(t *testing.T) {
@@ -76,8 +78,17 @@ func TestStudioLifecycle(t *testing.T) {
 	post(chat, `{"text":"test","role":"viewer"}`, nil, 201)
 	post(prefix+"/stop", "", host, 202)
 	post("/api/guest", "{}", guest, 200)
-	for i := 0; i < 5; i++ {
-		post(chat, `{"text":"ok"}`, nil, 201)
+}
+func TestChatLimit(t *testing.T) {
+	var l limiter
+	now := time.Unix(25, 0)
+	req := httptest.NewRequest("POST", "/", nil)
+	for i := 0; i < 8; i++ {
+		if !l.allow(req, false, now) {
+			t.Fatal("early rejection")
+		}
 	}
-	post(chat, `{"text":"later"}`, nil, 429)
+	if l.allow(req, false, now) || !l.allow(req, false, now.Add(5*time.Second)) {
+		t.Fatal("window not respected")
+	}
 }

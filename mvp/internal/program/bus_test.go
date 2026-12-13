@@ -2,12 +2,13 @@ package program
 
 import (
 	"context"
-	"github.com/shanth1/podcaster/station/internal/broadcast"
-	"github.com/shanth1/podcaster/station/mvp/internal/wire"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/shanth1/podcaster/station/internal/broadcast"
+	"github.com/shanth1/podcaster/station/mvp/internal/wire"
 )
 
 func TestRenderLifecycle(t *testing.T) {
@@ -72,6 +73,7 @@ func TestRenderLifecycle(t *testing.T) {
 		}
 	}
 }
+
 func TestRecordingFailure(t *testing.T) {
 	var rec recording
 	rec.start(t.TempDir() + "/invalid\x00")

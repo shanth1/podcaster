@@ -5,7 +5,8 @@ import { t } from './language';
 
 export function useCall(
   callID: string | undefined,
-  error: (e: string) => void
+  error: (e: string) => void,
+  denied: boolean
 ) {
   const [local, setLocal] = useState<MediaStream | null>(null);
   const [stage, setStage] = useState(emptyStage);
@@ -36,19 +37,27 @@ export function useCall(
     };
   }, []);
   useEffect(() => {
-    if (callID && session.current && session.current.call !== callID) exit();
-  }, [callID]);
+    if (
+      session.current &&
+      (denied || (callID && session.current.call !== callID))
+    )
+      exit();
+  }, [callID, denied]);
   async function acquire(audioOnly: boolean) {
     const stream = await preview(audioOnly);
+    setMic(true);
+    attach(stream);
+  }
+  function attach(stream: MediaStream) {
     devices.current = stream;
     setLocal(stream);
-    setMic(true);
-    setCamera(!audioOnly);
+    setCamera(stream.getVideoTracks().length !== 0);
     for (const track of stream.getTracks())
       track.onended = () => {
         if (devices.current !== stream) return;
         if (track.kind === 'video') {
-          setCamera(false);
+          void session.current?.unpublish(track).catch(() => {});
+          attach(new MediaStream(stream.getAudioTracks()));
           error(
             t(
               'Камера отключена. Звук остаётся в звонке.',
@@ -99,9 +108,37 @@ export function useCall(
     local?.getAudioTracks().forEach((track) => (track.enabled = !mic));
     setMic(!mic);
   }
-  function toggleCamera() {
-    local?.getVideoTracks().forEach((track) => (track.enabled = !camera));
-    setCamera(!camera);
+  async function toggleCamera() {
+    if (!local) return;
+    const old = local.getVideoTracks()[0];
+    const next = new MediaStream(local.getAudioTracks());
+    if (old) {
+      await session.current?.unpublish(old);
+      old.stop();
+    } else {
+      const capture = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: {
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          frameRate: { ideal: 25 },
+        },
+      });
+      const track = capture.getVideoTracks()[0];
+      try {
+        if (devices.current !== local) {
+          release(capture);
+          return;
+        }
+        await session.current?.publish(track);
+        next.addTrack(track);
+      } catch (e) {
+        release(capture);
+        throw e;
+      }
+    }
+    if (devices.current === local) attach(next);
+    else release(next);
   }
   return {
     local,

@@ -1,8 +1,9 @@
 package render
 
 import (
-	"github.com/shanth1/podcaster/station/mvp/internal/scenes"
 	"math"
+
+	"github.com/shanth1/podcaster/station/mvp/internal/scenes"
 )
 
 const width, height, fps = 1280, 720, 25
@@ -55,6 +56,7 @@ func paint(out []byte, scene scenes.Scene, input [2]*frame, n int) {
 		}
 	}
 }
+
 func fill(buf []byte, v byte) {
 	if len(buf) == 0 {
 		return

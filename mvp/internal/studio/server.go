@@ -3,6 +3,13 @@ package studio
 import (
 	"crypto/rand"
 	"crypto/subtle"
+	"io/fs"
+	"log"
+	"net/http"
+	"sync"
+	"sync/atomic"
+	"time"
+
 	"github.com/shanth1/podcaster/station/internal/broadcast"
 	"github.com/shanth1/podcaster/station/internal/broadcast/memory"
 	"github.com/shanth1/podcaster/station/internal/broadcast/transport"
@@ -10,14 +17,10 @@ import (
 	"github.com/shanth1/podcaster/station/internal/httpapi"
 	"github.com/shanth1/podcaster/station/mvp/internal/program"
 	"github.com/shanth1/podcaster/station/mvp/internal/scenes"
-	"io/fs"
-	"net/http"
-	"sync"
-	"sync/atomic"
-	"time"
 )
 
 type Media interface {
+	CloseCall(string) error
 	Token(call, role string) (string, error)
 }
 type Config struct {
@@ -79,7 +82,7 @@ func New(cfg Config, media Media, workerURL, key, dir string) *Server {
 			httpapi.Error(w, 403, "access_required")
 			return
 		}
-		if r.Method == "POST" && r.URL.Path == "/api/rooms/"+cfg.Room+"/messages" && !limit.allow(r, cfg.Secure) {
+		if r.Method == "POST" && r.URL.Path == "/api/rooms/"+cfg.Room+"/messages" && !limit.allow(r, cfg.Secure, time.Now()) {
 			httpapi.Error(w, 429, "slow_down")
 			return
 		}
@@ -99,25 +102,31 @@ func New(cfg Config, media Media, workerURL, key, dir string) *Server {
 	})
 	return s
 }
+
 func (s *Server) Bus() *program.Bus { return s.bus }
-func (s *Server) Close()            { s.runs.Close() }
+
+func (s *Server) Close() { s.runs.Close() }
 
 func matches(r *http.Request, name, value string) bool {
 	c, err := r.Cookie(name)
 	return err == nil && value != "" && subtle.ConstantTimeCompare([]byte(c.Value), []byte(value)) == 1
 }
+
 func (s *Server) cookie(w http.ResponseWriter, name, value string) {
 	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", Secure: s.cfg.Secure, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 }
+
 func (s *Server) isHost(r *http.Request) bool {
 	return s.cfg.StudioKey == "" || matches(r, "station_host", s.session)
 }
+
 func (s *Server) access(r *http.Request) bool {
 	if s.cfg.WatchKey == "" || s.isHost(r) || matches(r, "station_view", s.viewer) {
 		return true
 	}
 	return s.canChat(r, "guest")
 }
+
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Key    string
@@ -137,6 +146,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	s.cookie(w, name, value)
 	w.WriteHeader(204)
 }
+
 func (s *Server) host(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.isHost(r) {
@@ -146,6 +156,7 @@ func (s *Server) host(next http.HandlerFunc) http.HandlerFunc {
 		next(w, r)
 	}
 }
+
 func (s *Server) canChat(r *http.Request, role string) bool {
 	switch role {
 	case "viewer":
@@ -159,6 +170,7 @@ func (s *Server) canChat(r *http.Request, role string) bool {
 	}
 	return false
 }
+
 func (s *Server) join(w http.ResponseWriter, role string) {
 	call := s.call.Load().(string)
 	token, err := s.media.Token(call, role)
@@ -168,6 +180,7 @@ func (s *Server) join(w http.ResponseWriter, role string) {
 	}
 	httpapi.JSON(w, 200, map[string]string{"url": s.cfg.SignalURL, "call": call, "token": token})
 }
+
 func (s *Server) issue(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.invite.code = rand.Text()
@@ -176,6 +189,7 @@ func (s *Server) issue(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	httpapi.JSON(w, 201, map[string]string{"code": code})
 }
+
 func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
 	var input struct{ Code string }
 	if !httpapi.Decode(w, r, &input) {
@@ -197,15 +211,20 @@ func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
 	}
 	s.join(w, "guest")
 }
+
 func (s *Server) closeCall(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	st, _, _ := s.runs.Snapshot(s.cfg.Room)
 	if st.Phase == broadcast.Starting || st.Phase == broadcast.Live || st.Phase == broadcast.Stopping {
+		s.mu.Unlock()
 		httpapi.Error(w, 409, "occupied")
 		return
 	}
-	s.call.Store(rand.Text())
+	old := s.call.Swap(rand.Text()).(string)
 	s.invite = invitation{}
+	s.mu.Unlock()
+	if err := s.media.CloseCall(old); err != nil {
+		log.Printf("close call: %v", err)
+	}
 	w.WriteHeader(204)
 }

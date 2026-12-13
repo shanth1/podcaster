@@ -29,11 +29,12 @@ static void copyPixels(vpx_image_t *image, unsigned char *dest){
 import "C"
 import (
 	"context"
+	"time"
+	"unsafe"
+
 	"github.com/pion/rtp/codecs"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media/samplebuilder"
-	"time"
-	"unsafe"
 )
 
 func video(ctx context.Context, t *webrtc.TrackRemote, s *source) {
@@ -74,6 +75,7 @@ func video(ctx context.Context, t *webrtc.TrackRemote, s *source) {
 		}
 	}
 }
+
 func audio(ctx context.Context, t *webrtc.TrackRemote, s *source) {
 	dec := C.opus_decoder_create(48000, 1, nil)
 	if dec == nil {

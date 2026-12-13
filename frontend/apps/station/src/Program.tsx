@@ -61,7 +61,8 @@ export function Program({ run }: { run: string }) {
         .then(({ default: Hls }) => {
           if (!active) return;
           if (!Hls.isSupported()) {
-            setStatus('error');
+            if (el.canPlayType('application/vnd.apple.mpegurl')) el.src = url;
+            else setStatus('error');
             return;
           }
           const client = new Hls({

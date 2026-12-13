@@ -1,5 +1,12 @@
 """Smoke test against an isolated MVP, using synthetic devices only."""
+import array
+import cmath
+from concurrent.futures import ThreadPoolExecutor
+import http.client
+import time
+import math
 import os
+import subprocess
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
@@ -59,6 +66,21 @@ def playing(tab, count):
     }""", arg=count)
 
 
+def check_recording(path):
+    audio = array.array('h', subprocess.check_output([
+        'ffmpeg', '-v', 'error', '-i', str(path), '-ac', '1', '-ar', '8000',
+        '-f', 's16le', '-',
+    ]))
+    def tones(samples):
+        return [abs(sum(v * cmath.exp(2j * math.pi * f * j / 8000)
+                        for j, v in enumerate(samples))) / len(samples)
+                for f in (440, 880)]
+    assert len(audio) >= 32000
+    blocks = [tones(audio[i:i + 4000]) for i in range(0, len(audio) - 3999, 4000)]
+    assert any(a > 500 and b > 500 for a, b in blocks[:6]), blocks
+    assert any(a > 500 and b < a / 20 for a, b in blocks[-4:]), blocks
+
+
 def watch_video(tab):
     tab.bring_to_front()
     tab.locator('[data-program]').scroll_into_view_if_needed()
@@ -68,6 +90,39 @@ def watch_video(tab):
     }""", timeout=22000)
 
 
+def local_delivery(viewer):
+    if not os.getenv("MVP_DELIVERY_TEST"):
+        return
+    assert url.startswith("http://127.0.0.1:") and not os.getenv("WATCH_KEY")
+    run = viewer.evaluate("""async () => (await (await fetch('/api/rooms/studio/broadcast')).json()).runId""")
+    root = "/api/program/" + run + "/"
+
+    def consume(_):
+        conn = http.client.HTTPConnection("127.0.0.1", int(url.split(":")[-1]), timeout=5)
+        def get(name):
+            conn.request("GET", root + name)
+            response = conn.getresponse()
+            assert response.status == 200
+            return response.read()
+        try:
+            started = time.monotonic()
+            segments = {}
+            while time.monotonic() - started < 5:
+                name = get("index.m3u8").decode().splitlines()[-1]
+                if name not in segments:
+                    segments[name] = len(get(name))
+                time.sleep(0.5)
+            assert len(segments) >= 4
+            return sum(segments.values()) / len(segments)
+        finally:
+            conn.close()
+
+    for count in (10, 30):
+        with ThreadPoolExecutor(max_workers=count) as pool:
+            rate = sum(pool.map(consume, range(count))) * 8 / 1e6
+        print(f"{count} local HLS consumers, payload {rate:.2f} Mbps", flush=True)
+
+
 def exercise(browser):
     host, viewer, guest = [create_page(browser) for _ in range(3)]
     for page, frequency in [(host, 440), (guest, 880)]:
@@ -75,6 +130,7 @@ def exercise(browser):
           const native = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
           navigator.mediaDevices.getUserMedia = async constraints => {
             const result = await native(constraints);
+            if (!constraints.audio) return result;
             const ctx = new AudioContext();
             const oscillator = ctx.createOscillator(), vol = ctx.createGain();
             const out = ctx.createMediaStreamDestination();
@@ -96,6 +152,10 @@ def exercise(browser):
             tab.get_by_placeholder(label).fill(os.environ[key])
             button(tab, "Войти").click()
     expect(button(viewer, "Начать эфир")).to_have_count(0)
+    if os.getenv("STATION_SITE") == "classroom":
+        expect(host.get_by_text("Seminar", exact=True)).to_be_visible()
+        expect(viewer.locator("aside")).to_have_count(0)
+        assert host.request.get(url + "/api/rooms/lecture/messages").status == 404
     button(host, "Включить камеру и звук").click()
     playing(host, 1)
     host.wait_for_function("document.querySelector('meter')?.value > 0")
@@ -109,7 +169,17 @@ def exercise(browser):
         received(tab, 1)
         playing(tab, 2)
     expect(viewer.locator('video')).to_have_count(0)
-    print("Two-way private call OK", flush=True)
+    button(host, "Выключить камеру").click()
+    expect(guest.locator('[data-person="host"] .audioOnly')).to_have_count(1)
+    button(host, "Включить камеру").click()
+    playing(guest, 2)
+    print("Two-way private call and camera restart OK", flush=True)
+    if os.getenv("MVP_EXPECT_ENCODER_FAILURE"):
+        button(host, "Начать эфир").click()
+        expect(host.locator("[data-phase]")).to_have_text("Сигнал потерян", timeout=25000)
+        expect(viewer.locator("video")).to_have_count(0)
+        playing(guest, 2)
+        print("Encoder failure isolated from call", flush=True)
     host.locator('select').select_option('cube')
     expect(host.locator('select')).to_have_value('cube')
     button(host, "Начать эфир").click()
@@ -118,7 +188,11 @@ def exercise(browser):
     button(viewer, "Включить звук").click()
     expect(host.get_by_text("Зрителей · 1")).to_be_visible()
     assert viewer.evaluate("window.rtcPeers.length === 0")
+    local_delivery(viewer)
     button(host, "Записать эфир").click()
+    button(viewer, "EN").click()
+    expect(viewer.get_by_role("heading", name="Live stream")).to_be_visible()
+    button(viewer, "RU").click()
     print("Viewer decoding program, no access to raw tracks", flush=True)
     for tab in (guest, host):
         watch_video(tab)
@@ -156,6 +230,7 @@ def exercise(browser):
     with host.expect_download() as download:
         host.get_by_text("Скачать запись").click()
     download.value.save_as(out / "program.ts")
+    check_recording(out / "program.ts")
     print("Recording finalized on STOP, guest stays in call", flush=True)
     button(host, "Только звук").click()
     button(host, "Начать эфир").click()
@@ -163,9 +238,15 @@ def exercise(browser):
     expect(host.locator("[data-phase]")).to_have_text("В эфире")
     button(host, "Завершить эфир").click()
     expect(viewer.locator("[data-phase]")).to_have_text("Завершён")
+    for cycle in range(2, int(os.getenv("MVP_CYCLES", "2"))):
+        button(host, "Начать эфир").click()
+        watch_video(viewer)
+        button(host, "Завершить эфир").click()
+        expect(viewer.locator("[data-phase]")).to_have_text("Завершён")
+        print(f"Broadcast {cycle + 1} OK", flush=True)
     button(host, "Завершить звонок").click()
     expect(guest.locator('video')).to_have_count(0)
-    print("Second broadcast OK", flush=True)
+    print("Call closed, guest devices released", flush=True)
 
 
 with sync_playwright() as p:

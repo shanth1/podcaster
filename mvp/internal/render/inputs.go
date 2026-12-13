@@ -69,6 +69,7 @@ func (in *inputs) callbacks(ctx context.Context, cancel context.CancelFunc) *lks
 	}
 	return cb
 }
+
 func (in *inputs) wait(ctx context.Context) error {
 	deadline := time.NewTimer(9 * time.Second)
 	defer deadline.Stop()

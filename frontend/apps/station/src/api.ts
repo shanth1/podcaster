@@ -42,6 +42,7 @@ export type Mix = {
 export type Desk = { mix: Mix; viewers: number; record: string; call: string };
 export const base = '/api/rooms/' + __SITE__.room;
 
+export class AccessLost extends Error {}
 export async function request<T>(path: string, body?: object): Promise<T> {
   const response = await fetch(path, {
     method: body ? 'POST' : 'GET',
@@ -56,6 +57,8 @@ export async function request<T>(path: string, body?: object): Promise<T> {
   });
   if (response.status === 204) return undefined as T;
   const data = await response.json();
+  if (data.error === 'access_required')
+    throw new AccessLost(t('Доступ завершён.', 'Access ended.'));
   if (!response.ok) {
     const errors: Record<string, string> = {
       invalid_key: t('Проверьте ключ доступа.', 'Check your access key.'),

@@ -3,8 +3,9 @@ package render
 import (
 	"bytes"
 	"encoding/binary"
-	"github.com/shanth1/podcaster/station/mvp/internal/scenes"
 	"testing"
+
+	"github.com/shanth1/podcaster/station/mvp/internal/scenes"
 )
 
 func TestScenes(t *testing.T) {
@@ -29,6 +30,7 @@ func TestScenes(t *testing.T) {
 		})
 	}
 }
+
 func TestProgramLevels(t *testing.T) {
 	var in inputs
 	block := make([]byte, samples*2)
@@ -44,5 +46,36 @@ func TestProgramLevels(t *testing.T) {
 		if have := int16(binary.LittleEndian.Uint16(block[len(block)-2:])); have != c.want {
 			t.Fatalf("have %d want %d", have, c.want)
 		}
+	}
+}
+
+func TestProgramPeaksDoNotWrap(t *testing.T) {
+	for _, sign := range []int16{-1, 1} {
+		var in inputs
+		for i := range in {
+			in[i].samples = make([]int16, samples)
+			for j := range in[i].samples {
+				in[i].samples[j] = sign * 32000
+			}
+		}
+		out := make([]byte, 2*samples)
+		in.snapshot(out, [2]int32{200, 200})
+		peak := int16(binary.LittleEndian.Uint16(out[len(out)-2:])) * sign
+		if peak < 26000 || peak > 32000 {
+			t.Fatalf("invalid peak %d", peak)
+		}
+	}
+}
+
+func BenchmarkCompose(b *testing.B) {
+	a := &frame{bytes.Repeat([]byte{63}, width*height*3/2), width, height}
+	v := &frame{bytes.Repeat([]byte{190}, width*height*3/2), width, height}
+	out := make([]byte, width*height*3/2)
+	for _, scene := range scenes.Catalog {
+		b.Run(scene.ID, func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				paint(out, scene, [2]*frame{a, v}, i)
+			}
+		})
 	}
 }
