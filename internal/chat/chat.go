@@ -52,6 +52,12 @@ func Mount(mux *http.ServeMux, rooms []string) {
 	mux.HandleFunc("GET /modules/chat", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFileFS(w, r, assets, "panel.html")
 	})
+	MountAPI(mux, rooms, func(_ *http.Request, role string) bool {
+		return role == "viewer" || role == "host"
+	})
+}
+
+func MountAPI(mux *http.ServeMux, rooms []string, allowRole func(*http.Request, string) bool) {
 	for _, id := range rooms {
 		c := &channel{changed: make(chan struct{})}
 		route := "/api/rooms/" + id + "/messages"
@@ -78,7 +84,7 @@ func Mount(mux *http.ServeMux, rooms []string) {
 			if input.Role == "" {
 				input.Role = "viewer"
 			}
-			if input.Role != "host" && input.Role != "viewer" {
+			if !allowRole(r, input.Role) {
 				httpapi.Error(w, 400, "invalid_role")
 				return
 			}

@@ -1,0 +1,7 @@
+{$WEB_DOMAIN} {
+    reverse_proxy web:8090
+}
+
+{$RTC_DOMAIN} {
+    reverse_proxy livekit:7880
+}

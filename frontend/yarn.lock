@@ -50,6 +50,29 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@app/station@workspace:apps/station":
+  version: 0.0.0-use.local
+  resolution: "@app/station@workspace:apps/station"
+  dependencies:
+    "@eslint/js": "npm:^9.39.1"
+    "@types/dom-mediacapture-record": "npm:^1.0.22"
+    "@types/node": "npm:^24.10.1"
+    "@types/react": "npm:^19.2.7"
+    "@types/react-dom": "npm:^19.2.3"
+    "@vitejs/plugin-react": "npm:^5.1.1"
+    eslint: "npm:^9.39.1"
+    eslint-plugin-react-hooks: "npm:^7.0.1"
+    eslint-plugin-react-refresh: "npm:^0.4.24"
+    globals: "npm:^16.5.0"
+    livekit-client: "npm:^2.17.2"
+    react: "npm:^19.2.0"
+    react-dom: "npm:^19.2.0"
+    typescript: "npm:~5.9.3"
+    typescript-eslint: "npm:^8.48.0"
+    vite: "npm:^7.3.1"
+  languageName: unknown
+  linkType: soft
+
 "@app/viewer@workspace:apps/viewer":
   version: 0.0.0-use.local
   resolution: "@app/viewer@workspace:apps/viewer"
@@ -964,6 +987,13 @@ __metadata:
   dependencies:
     "@babel/types": "npm:^7.28.2"
   checksum: 10c0/b52d7d4e8fc6a9018fe7361c4062c1c190f5778cf2466817cb9ed19d69fbbb54f9a85ffedeb748ed8062d2cf7d4cc088ee739848f47c57740de1c48cbf0d0994
+  languageName: node
+  linkType: hard
+
+"@types/dom-mediacapture-record@npm:^1.0.22":
+  version: 1.0.22
+  resolution: "@types/dom-mediacapture-record@npm:1.0.22"
+  checksum: 10c0/3c63cdde02f0eb5b390b0fad962d8074f7aa5173c8eb279eb3eb8d818386e540c310880a2cdddb1ae63b258f290b107a780ff1dd226769bd04dd6e6d32dba005
   languageName: node
   linkType: hard
 

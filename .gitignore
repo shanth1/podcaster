@@ -20,3 +20,4 @@ dist-web/
 
 # System
 tmp/
+infrastructure/mvp/.env

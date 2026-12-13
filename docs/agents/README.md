@@ -1,6 +1,8 @@
 # Agent workflow for Codex and OpenCode
 
-For the new offline station, read [local mode](../local.md) first. Run `make local`, `make lite`, `make check race build` from the root. The root Go module contains the simulator. The nested `backend/` Go module, Rust adapter and Vite apps remain a separate prototype behind `make dev`. Do not assume the two API contracts match.
+Use [local mode](../local.md) for offline work. Run `make local`, `make lite`, `make check race build` from the root. The root Go module owns broadcast state, chat and the simulator. Keep it free of network dependencies.
+
+For [real media](../mvp.md), use `mvp/`, `frontend/apps/station/` and `infrastructure/mvp/`. Run `make mvp-check`. Run `make mvp-browser` only against a fresh `make mvp` instance. It starts and stops broadcasts with synthetic devices. See [deployment](../deploy.md) for the Linux profile. The nested `backend/` Go module, Rust adapter and three original Vite apps remain a separate prototype behind `make dev`. Check the profile before editing an API contract.
 
 Start with the root `AGENTS.md` when present. This page adds the owner's product constraints and a task-specific reading path. The [current contract](../events.md) supersedes the historical `adapter.command` examples. Treat the [roadmap](../../TODO.md) as work to do. Proposed packages and commands do not exist until verified in the tree.
 

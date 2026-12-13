@@ -1,0 +1,119 @@
+import { Room, RoomEvent, Track } from 'livekit-client';
+import type { Ticket } from './api';
+
+export type Source = { id: 'host' | 'guest'; stream: MediaStream };
+export type Stage = { sources: Source[]; viewers: number };
+export const emptyStage: Stage = { sources: [], viewers: 0 };
+
+export async function preview(audioOnly: boolean) {
+  if (!navigator.mediaDevices?.getUserMedia)
+    throw new Error('Откройте студию через HTTPS или localhost.');
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      video: audioOnly
+        ? false
+        : {
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            frameRate: { ideal: 25 },
+          },
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    });
+  } catch {
+    throw new Error(
+      audioOnly
+        ? 'Проверьте микрофон и разрешения браузера.'
+        : 'Проверьте доступ к камере и микрофону или выберите «Только звук».'
+    );
+  }
+}
+
+export function release(stream: MediaStream | null) {
+  stream?.getTracks().forEach((track) => track.stop());
+}
+
+export class Session {
+  private room = new Room({ disconnectOnPageLeave: true });
+  private closed = false;
+  private sources: Source[] = [];
+
+  constructor(
+    public readonly runId: string,
+    private readonly update: (s: Stage) => void,
+    private readonly lost: () => void
+  ) {
+    this.room
+      .on(RoomEvent.TrackSubscribed, this.refresh)
+      .on(RoomEvent.TrackUnsubscribed, this.refresh)
+      .on(RoomEvent.ParticipantConnected, this.refresh)
+      .on(RoomEvent.ParticipantDisconnected, this.refresh)
+      .on(RoomEvent.Reconnected, this.refresh)
+      .on(RoomEvent.Disconnected, () => {
+        if (!this.closed) this.lost();
+      });
+  }
+
+  private refresh = () => {
+    if (this.closed) return;
+    const sources: Source[] = [];
+    let viewers = this.room.localParticipant.identity.startsWith('viewer-')
+      ? 1
+      : 0;
+    for (const peer of this.room.remoteParticipants.values()) {
+      if (peer.identity.startsWith('viewer-')) {
+        viewers++;
+        continue;
+      }
+      if (peer.identity !== 'guest' && peer.identity !== 'host') continue;
+      const tracks: MediaStreamTrack[] = [];
+      for (const pub of peer.trackPublications.values()) {
+        if (pub.track) tracks.push(pub.track.mediaStreamTrack);
+      }
+      if (!tracks.length) continue;
+      const previous = this.sources.find((s) => s.id === peer.identity);
+      const attached = previous?.stream.getTracks();
+      if (
+        previous &&
+        attached?.length === tracks.length &&
+        tracks.every((track) => attached.includes(track))
+      ) {
+        sources.push(previous);
+      } else {
+        sources.push({ id: peer.identity, stream: new MediaStream(tracks) });
+      }
+    }
+    sources.sort((a, b) => b.id.localeCompare(a.id));
+    this.sources = sources;
+    this.update({ sources, viewers });
+  };
+
+  async connect(ticket: Ticket, stream?: MediaStream) {
+    await this.room.connect(ticket.url, ticket.token);
+    if (this.closed) {
+      await this.room.disconnect(false);
+      return;
+    }
+    if (stream) {
+      for (const track of stream.getTracks()) {
+        if (this.closed) return;
+        await this.room.localParticipant.publishTrack(track, {
+          source:
+            track.kind === 'video'
+              ? Track.Source.Camera
+              : Track.Source.Microphone,
+          simulcast: false,
+          videoEncoding: { maxBitrate: 1800000, maxFramerate: 25 },
+        });
+      }
+    }
+    this.refresh();
+  }
+  close() {
+    this.closed = true;
+    void this.room.disconnect(false);
+  }
+}

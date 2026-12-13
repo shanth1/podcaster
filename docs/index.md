@@ -14,6 +14,18 @@
 | [Тесты эфира](../internal/broadcast/service_test.go), [чат](../internal/chat/chat_test.go), [сцены](../media/scenes/catalog_test.go) | Проверки модулей |
 | [Границы](../tests/architecture/imports_test.go), [E2E](../tests/e2e/local_test.go), [полная](../tests/e2e/chat_test.go), [lite](../tests/e2e/lite_test.go), [CI](../.github/workflows/station.yml) | Автоматические проверки |
 
+## Станция с WebRTC
+
+| Точка входа | Назначение |
+| --- | --- |
+| [CLI](../mvp/main.go), [модуль](../mvp/go.mod) | Изоляция зависимостей LiveKit от автономной сборки |
+| [Студия](../mvp/internal/studio/server.go), [тест](../mvp/internal/studio/server_test.go) | Роли, приглашение, управление запуском, общий чат и SSE |
+| [Адаптер](../mvp/internal/rtc/livekit.go), [тест](../mvp/internal/rtc/livekit_test.go) | Полномочия участников, подтверждение публикации, закрытие комнаты |
+| [Приложение](../frontend/apps/station/src/main.tsx), [API](../frontend/apps/station/src/api.ts), [чат](../frontend/apps/station/src/Chat.tsx) | Экраны студии, гостя и зрителя |
+| [Медиа](../frontend/apps/station/src/media.ts), [вывод](../frontend/apps/station/src/Stage.tsx), [запись](../frontend/apps/station/src/recording.ts) | Устройства, подписки, индикатор микрофона и файл |
+| [Локальный запуск](../infrastructure/mvp/local.sh), [Compose](../infrastructure/mvp/server.yaml), [Dockerfile](../infrastructure/mvp/Dockerfile), [Caddy](../infrastructure/mvp/Caddyfile) | [Прогон MVP](mvp.md) и [деплой](deploy.md) |
+| [Playwright](../tests/browser/mvp.py) | Проверка WebRTC в Chromium с синтетическими устройствами |
+
 ## Прототип dev
 
 **Срез `e1fe510`** · 68 файлов в Git · 29 коммитов. Код и конфигурация прочитаны по компонентам, lock-файлы проверены по записям зависимостей, одинаковые ресурсы сгруппированы. Исключены локальные настройки, установленные зависимости, результаты сборок и записи. Новые страницы перечислены в [навигации](README.md). [Инструкции](../AGENTS.md) вошли в Git с коммитом `82cd7b1`. После среза добавлен [go.sum](../backend/go.sum) для API прототипа.

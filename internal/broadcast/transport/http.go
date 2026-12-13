@@ -22,7 +22,14 @@ type handler struct {
 	scenes []scenes.Scene
 }
 
+func MountStatus(mux *http.ServeMux, runs *broadcast.Service) {
+	a := handler{runs: runs}
+	mux.HandleFunc("GET /api/rooms/{room}/broadcast", a.status)
+	mux.HandleFunc("GET /api/rooms/{room}/events", a.events)
+}
+
 func Mount(mux *http.ServeMux, runs *broadcast.Service, worker Simulator, catalog []scenes.Scene) {
+	MountStatus(mux, runs)
 	a := handler{runs: runs, worker: worker, scenes: catalog}
 	mux.HandleFunc("GET /api/scenes/{scene}/poster.svg", func(w http.ResponseWriter, r *http.Request) {
 		poster := a.worker.Poster(r.PathValue("scene"))
@@ -33,8 +40,6 @@ func Mount(mux *http.ServeMux, runs *broadcast.Service, worker Simulator, catalo
 		w.Header().Set("Content-Type", "image/svg+xml")
 		w.Write(poster)
 	})
-	mux.HandleFunc("GET /api/rooms/{room}/broadcast", a.status)
-	mux.HandleFunc("GET /api/rooms/{room}/events", a.events)
 	mux.HandleFunc("POST /api/rooms/{room}/broadcast", a.start)
 	mux.HandleFunc("POST /api/rooms/{room}/broadcast/{run}/stop", a.stop)
 	mux.HandleFunc("POST /api/rooms/{room}/broadcast/{run}/fail", a.fail)

@@ -1,0 +1,9 @@
+port: 17880
+rtc:
+  use_external_ip: false
+  tcp_port: 17881
+  udp_port: 17882
+room:
+  auto_create: true
+  empty_timeout: 60
+  departure_timeout: 10

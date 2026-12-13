@@ -1,0 +1,17 @@
+**
+!go.mod
+!internal/
+!internal/**
+!media/
+!media/**
+!mvp/
+!mvp/**
+!frontend/
+!frontend/**
+**/node_modules
+**/dist
+**/target
+**/.env*
+**/.yarn
+**/*.log
+**/.DS_Store

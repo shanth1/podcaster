@@ -4,10 +4,15 @@ STARTUP ?= 900ms
 FLAGS = -addr "$(ADDR)" -rooms "$(ROOMS)" -startup "$(STARTUP)"
 COMPOSE = docker compose -f infrastructure/docker-compose.yml
 
-.PHONY: help build local lite test race check dev dev-down
+MVP_PORT ?= 8090
+
+.PHONY: help build local lite test race check dev dev-down mvp mvp-build mvp-down mvp-check mvp-browser
 help:
 	@echo "local     Go simulator, embedded UI and chat"
 	@echo "lite      Go simulator without chat"
+	@echo "mvp       Browser studio, LiveKit, guest and viewer at 127.0.0.1:8090"
+	@echo "mvp-down  Stop the MVP media container after Ctrl+C"
+	@echo "mvp-check Test the MVP backend and the station workspace"
 	@echo "build     Build both standalone binaries"
 	@echo "test      Offline unit, boundary and HTTP tests"
 	@echo "race      Run concurrent tests with the race detector"
@@ -50,3 +55,21 @@ dev:
 
 dev-down:
 	$(COMPOSE) down
+
+mvp-build:
+	cd frontend && yarn install --immutable && yarn workspace @app/station build
+	cd mvp && CGO_ENABLED=0 go build -mod=readonly -trimpath -o ../bin/station-mvp .
+
+mvp: mvp-build
+	MVP_PORT="$(MVP_PORT)" sh infrastructure/mvp/local.sh
+
+mvp-down:
+	sh infrastructure/mvp/local.sh down
+
+mvp-check: check mvp-build
+	@test -z "$$(gofmt -l mvp)" || (gofmt -l mvp; exit 1)
+	cd mvp && go vet ./... && go test -race ./...
+	cd frontend && yarn workspace @app/station lint
+
+mvp-browser:
+	MVP_URL="http://127.0.0.1:$(MVP_PORT)" python3 tests/browser/mvp.py

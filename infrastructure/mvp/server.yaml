@@ -1,0 +1,43 @@
+name: podcaster
+services:
+  web:
+    build:
+      context: ../..
+      dockerfile: infrastructure/mvp/Dockerfile
+    environment:
+      STUDIO_KEY: ${STUDIO_KEY:?set STUDIO_KEY}
+      LIVEKIT_API: http://livekit:7880
+      LIVEKIT_URL: wss://${RTC_DOMAIN:?set RTC_DOMAIN}
+      LIVEKIT_SECRET: ${LIVEKIT_SECRET:?set LIVEKIT_SECRET}
+    restart: unless-stopped
+    depends_on:
+      - livekit
+  livekit:
+    image: livekit/livekit-server:v1.13.11
+    command: --config /etc/livekit.yaml
+    environment:
+      LIVEKIT_KEYS: "station: ${LIVEKIT_SECRET:?set LIVEKIT_SECRET}"
+    ports:
+      - "7881:7881/tcp"
+      - "7882:7882/udp"
+    volumes:
+      - ./livekit.server.yaml:/etc/livekit.yaml:ro
+    restart: unless-stopped
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      WEB_DOMAIN: ${WEB_DOMAIN:?set WEB_DOMAIN}
+      RTC_DOMAIN: ${RTC_DOMAIN:?set RTC_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - config:/config
+    ports:
+      - "80:80"
+      - "443:443"
+    restart: unless-stopped
+    depends_on:
+      - web
+volumes:
+  certificates:
+  config:
