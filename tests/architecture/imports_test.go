@@ -1,0 +1,71 @@
+package architecture_test
+
+import (
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+const project = "github.com/shanth1/podcaster/station/"
+
+func allowed(pkg, dep string) bool {
+	if !strings.HasPrefix(dep, project) {
+		return true
+	}
+	dep = strings.TrimPrefix(dep, project)
+	if pkg == "internal/station" {
+		return true
+	}
+	if pkg == "internal/broadcast/transport" && (dep == "internal/httpapi" || dep == "media/scenes") {
+		return true
+	}
+	if pkg == "internal/broadcast/simulator" && dep == "media/scenes" {
+		return true
+	}
+	if pkg == "internal/chat" && dep == "internal/httpapi" {
+		return true
+	}
+	return strings.HasPrefix(pkg, dep+"/")
+}
+
+func TestModuleBoundaries(t *testing.T) {
+	if allowed("internal/broadcast", project+"internal/chat") || allowed("internal/chat", project+"internal/broadcast") {
+		t.Fatal("forbidden dependency accepted")
+	}
+	for _, root := range []string{"internal", "media"} {
+		err := filepath.WalkDir(filepath.Join("../..", root), func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+			if err != nil {
+				return err
+			}
+			dir, err := filepath.Rel("../..", filepath.Dir(path))
+			if err != nil {
+				return err
+			}
+			pkg := filepath.ToSlash(dir)
+			for _, imp := range f.Imports {
+				dep, err := strconv.Unquote(imp.Path.Value)
+				if err != nil {
+					return err
+				}
+				if !allowed(pkg, dep) {
+					t.Errorf("forbidden dependency %s -> %s", pkg, dep)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}

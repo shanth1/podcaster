@@ -1,6 +1,7 @@
 {
   "name": "podcaster",
   "private": true,
+  "packageManager": "yarn@4.12.0",
   "workspaces": [
     "apps/*",
     "packages/*"
@@ -10,7 +11,8 @@
     "dev:mixer": "yarn workspace @app/mixer dev",
     "dev:viewer": "yarn workspace @app/viewer dev",
     "dev": "concurrently \"yarn dev:conference\" \"yarn dev:mixer\" \"yarn dev:viewer\" --kill-others --prefix-colors auto",
-    "build": "yarn workspaces run build"
+    "build": "yarn workspaces foreach -A --exclude podcaster run build",
+    "lint": "yarn workspaces foreach -A --exclude podcaster run lint"
   },
   "devDependencies": {
     "@types/node": "^25.3.0",

@@ -1,8 +1,24 @@
 # Индекс исходного дерева
 
-**Срез `e1fe510`** · 68 файлов в Git · 29 коммитов. Код и конфигурация прочитаны по компонентам, lock-файлы проверены по записям зависимостей, одинаковые ресурсы сгруппированы. Исключены локальные настройки, установленные зависимости, результаты сборок и записи. Новые страницы перечислены в [навигации](README.md). Корневой `AGENTS.md` присутствовал вне Git на момент анализа.
+## Автономная сборка
 
-## Точки входа
+| Точка входа | Назначение |
+| --- | --- |
+| [Makefile](../Makefile), [go.mod](../go.mod), [CLI](../cmd/station/main.go) | Профили, настройки, запуск и завершение |
+| [Сборка](../internal/station/app.go), [полная](../internal/station/chat.go), [lite](../internal/station/lite.go) | Композиция модулей и встраивание интерфейса |
+| [Комнаты](../internal/room/room.go), [эфир](../internal/broadcast/service.go), [адаптер памяти](../internal/broadcast/memory/store.go) | Владение состоянием |
+| [Симулятор](../internal/broadcast/simulator/engine.go), [кадр](../internal/broadcast/simulator/frame.go), [каталог сцен](../media/scenes/catalog.go) | Тестовый сигнал, [Orbit](../media/scenes/orbit/scene.json) и [Relay](../media/scenes/relay/scene.json) |
+| [HTTP эфира](../internal/broadcast/transport/http.go), [общие JSON и SSE](../internal/httpapi/http.go) | [Локальный API](local.md) |
+| [Пульт](../internal/station/web/index.html), [поведение](../internal/station/web/studio.js), [стили](../internal/station/web/studio.css) | Стенд разработки без Node |
+| [Чат](../internal/chat/chat.go), [панель](../internal/chat/panel.html) | Опциональная история по комнатам |
+| [Тесты эфира](../internal/broadcast/service_test.go), [чат](../internal/chat/chat_test.go), [сцены](../media/scenes/catalog_test.go) | Проверки модулей |
+| [Границы](../tests/architecture/imports_test.go), [E2E](../tests/e2e/local_test.go), [полная](../tests/e2e/chat_test.go), [lite](../tests/e2e/lite_test.go), [CI](../.github/workflows/station.yml) | Автоматические проверки |
+
+## Прототип dev
+
+**Срез `e1fe510`** · 68 файлов в Git · 29 коммитов. Код и конфигурация прочитаны по компонентам, lock-файлы проверены по записям зависимостей, одинаковые ресурсы сгруппированы. Исключены локальные настройки, установленные зависимости, результаты сборок и записи. Новые страницы перечислены в [навигации](README.md). [Инструкции](../AGENTS.md) вошли в Git с коммитом `82cd7b1`. После среза добавлен [go.sum](../backend/go.sum) для API прототипа.
+
+### Точки входа
 
 | Компонент | Где искать поведение |
 | --- | --- |
@@ -12,11 +28,11 @@
 | Mixer | `sendCommand` отправляет намерение. `addLog` хранит пять сообщений. |
 | Viewer | Три `useEffect` отвечают за присутствие, статус и HLS. `toggleMute` управляет только локальным звуком. |
 
-## Файлы вне приложений
+### Файлы вне приложений
 
 | Путь | Назначение |
 | --- | --- |
-| [.gitignore](../.gitignore) | Исключения, включая go.sum и записи |
+| [.gitignore](../.gitignore) | Исключения сборки и записей |
 | [README.md](../README.md) | Вход в проект и зависимости для macOS |
 | [adapter/.gitignore](../adapter/.gitignore) | Исключение target |
 | [adapter/Cargo.lock](../adapter/Cargo.lock) | Зафиксированный граф Cargo |
@@ -40,7 +56,7 @@
 | [infrastructure/mediamtx.yml](../infrastructure/mediamtx.yml) | RTMP, HLS, API и настройки записи |
 | [infrastructure/nats.conf](../infrastructure/nats.conf) | NATS, мониторинг и WebSocket |
 
-## Три приложения в `frontend/apps/`
+### Три приложения в `frontend/apps/`
 
 Каждая ссылка ведёт к отдельному файлу. У приложений совпадают настройки ESLint, три tsconfig, исключения Git и шаблонные SVG.
 

@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      :root {
+        background: #14191d;
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        height: 100vh;
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        color: #f5f6ef;
+        font:
+          15px/1.45 -apple-system,
+          BlinkMacSystemFont,
+          Arial,
+          sans-serif;
+      }
+      h2 {
+        margin: 0;
+        padding: 20px;
+        font-size: 19px;
+        letter-spacing: -0.4px;
+        border-bottom: 1px solid #30373b;
+      }
+      #messages {
+        flex: 1;
+        overflow: auto;
+        padding: 18px 20px;
+        overflow-wrap: anywhere;
+      }
+      #messages:empty:after {
+        content: 'Здесь появятся сообщения из этой комнаты.';
+        color: #a1abb1;
+      }
+      p {
+        margin: 0 0 12px;
+      }
+      b {
+        color: #a6ecc3;
+        font-weight: 600;
+        margin-right: 8px;
+      }
+      form {
+        display: flex;
+        gap: 8px;
+        margin: 14px;
+      }
+      input,
+      button {
+        border: 0;
+        border-radius: 9px;
+        height: 44px;
+        font: inherit;
+      }
+      input {
+        min-width: 0;
+        flex: 1;
+        background: #232a30;
+        padding: 0 12px;
+        color: white;
+      }
+      button {
+        width: 44px;
+        font-size: 23px;
+        background: #a6ecc3;
+        cursor: pointer;
+        color: #13291d;
+      }
+      small {
+        padding: 0 18px;
+        color: #ffab89;
+      }
+    </style>
+  </head>
+  <body>
+    <h2>Чат комнаты</h2>
+    <div id="messages" role="log"></div>
+    <small role="alert"></small>
+    <form>
+      <input
+        aria-label="Сообщение"
+        maxlength="400"
+        required
+        autocomplete="off"
+        placeholder="Написать в чат"
+      />
+      <button aria-label="Отправить">↑</button>
+    </form>
+    <script>
+      const room = new URLSearchParams(location.search).get('room');
+      const base = '/api/rooms/' + encodeURIComponent(room) + '/messages';
+      const messages = document.querySelector('#messages');
+      const input = document.querySelector('input');
+      const error = document.querySelector('small');
+      const events = new EventSource(base + '/events');
+      let last = 0;
+      events.onmessage = ({ data }) => {
+        const items = JSON.parse(data);
+        if (last === items.at(-1)?.id && items.length) return;
+        last = items.at(-1)?.id;
+        messages.replaceChildren(
+          ...items.map((item) => {
+            const p = document.createElement('p');
+            const b = document.createElement('b');
+            b.textContent = 'Гость';
+            p.append(b, item.text);
+            return p;
+          })
+        );
+        messages.scrollTop = messages.scrollHeight;
+      };
+      document.querySelector('form').onsubmit = async (e) => {
+        e.preventDefault();
+        if (!input.value.trim()) return;
+        input.disabled = true;
+        error.textContent = '';
+        try {
+          const res = await fetch(base, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: input.value }),
+          });
+          if (!res.ok) throw new Error();
+          input.value = '';
+        } catch {
+          error.textContent = 'Не удалось отправить сообщение';
+        } finally {
+          input.disabled = false;
+          input.focus();
+        }
+      };
+    </script>
+  </body>
+</html>

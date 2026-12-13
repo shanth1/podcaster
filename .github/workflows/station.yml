@@ -1,0 +1,19 @@
+name: Station
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  local:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: make check race build
+        env:
+          GOPROXY: "off"

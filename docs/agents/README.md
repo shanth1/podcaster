@@ -1,8 +1,10 @@
 # Agent workflow for Codex and OpenCode
 
+For the new offline station, read [local mode](../local.md) first. Run `make local`, `make lite`, `make check race build` from the root. The root Go module contains the simulator. The nested `backend/` Go module, Rust adapter and Vite apps remain a separate prototype behind `make dev`. Do not assume the two API contracts match.
+
 Start with the root `AGENTS.md` when present. This page adds the owner's product constraints and a task-specific reading path. The [current contract](../events.md) supersedes the historical `adapter.command` examples. Treat the [roadmap](../../TODO.md) as work to do. Proposed packages and commands do not exist until verified in the tree.
 
-For a fresh session, use `Read docs/agents/README.md and TODO.md. Work on Q00 only. Check its prerequisites before editing. Report the evidence for each acceptance case.` Replace Q00 with the selected task ID.
+For a fresh session, use `Read docs/agents/README.md and TODO.md. Work on M01 only. Check its prerequisites before editing. Report the evidence for each acceptance case.` Replace M01 with the selected task ID.
 
 ## Pick the smallest useful context
 
@@ -29,7 +31,7 @@ For a fresh session, use `Read docs/agents/README.md and TODO.md. Work on Q00 on
 - Go is required for the backend. Prefer consumer-defined interfaces and small packages. Use `gofmt` and table-driven `TestXxx` cases in `*_test.go`. Generate mocks from owned ports when useful. Use controllable clocks for retries and deadlines.
 - For Rust use `cargo fmt`, `cargo test --locked` and targeted tests for track lifetime, cancellation and bounded buffers. Compare media benchmarks in release mode.
 - For TypeScript use strict types, public module exports, Prettier and per-workspace ESLint. Keep the existing two-space indent. Introduce FSD layers as needed. Exercise touch and keyboard interaction for changed controls.
-- The planned `tests/e2e/` package should drive public interfaces only. Separate offline scenarios from tests using real services. No coverage percentage or E2E runner is configured yet.
+- The [E2E package](../../tests/e2e/local_test.go) drives the public local HTTP API in-process. Separate offline scenarios from tests using real services. There is no coverage threshold.
 - Keep fixtures synthetic. Exclude tokens, guest footage, recordings, local settings and generated build output from commits. Never copy live tokens into examples or logs.
 
 ## Completion

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Пульт эфира · Podcaster</title>
+  <link rel="stylesheet" href="/web/studio.css">
+  <script src="/web/studio.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true">
+        <circle cx="20" cy="20" r="12" fill="currentColor"/>
+        <ellipse cx="20" cy="20" rx="20" ry="6" transform="rotate(-30 20 20)" stroke="#0c1013" stroke-width="5" fill="none"/>
+        <ellipse cx="20" cy="20" rx="20" ry="6" transform="rotate(-30 20 20)" stroke="currentColor" stroke-width="2" fill="none"/>
+      </svg>
+      Podcaster
+    </div>
+    <span class="mode">LOCAL / IN-MEMORY</span>
+  </header>
+  <main>
+    <div class="title">
+      <div><p class="kicker">СТУДИЯ / 01</p><h1>Пульт эфира</h1></div>
+      <label>Комната<select id="room">{{range .Rooms}}<option>{{.}}</option>{{end}}</select></label>
+    </div>
+    <div class="layout">
+      <section aria-label="Управление эфиром">
+        <div class="screen">
+          <img id="frame" alt="Тестовый сигнал сцены">
+          <strong id="phase" role="status">Подключение</strong>
+          <span id="source">ПРЕВЬЮ</span>
+        </div>
+        <div class="controls">
+          <label>Сцена<select id="scene">{{range .Scenes}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
+          <button id="fail" disabled>Сбой сигнала</button>
+          <button id="toggle" disabled>Запустить эфир</button>
+        </div>
+        <p id="notice" role="alert"></p>
+      </section>
+      {{range .Panels}}<iframe title="{{.Name}}" data-panel="{{.Path}}"></iframe>{{end}}
+    </div>
+    <footer><span>Симулятор · Камеры и микрофоны не используются.</span><a href="/api/config">API ↗</a></footer>
+  </main>
+</body>
+</html>
