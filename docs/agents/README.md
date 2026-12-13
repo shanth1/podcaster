@@ -4,6 +4,8 @@ Use [local mode](../local.md) for offline work. Run `make local`, `make lite`, `
 
 For [real media](../mvp.md), use `mvp/`, `frontend/apps/station/` and `infrastructure/mvp/`. Read [acceptance evidence](../acceptance.md). Run `make mvp-check`. The renderer lives in `mvp/cmd/render`. Run `make mvp-proto` after changing the gRPC contract. Keep private LiveKit tracks separate from HLS. Scene layouts live in `mvp/internal/scenes/<id>/scene.json`, site profiles in `frontend/apps/station/sites/<id>/site.json`. Run `make mvp-browser` only against a fresh `make mvp` instance. It starts and stops broadcasts with synthetic devices. See [deployment](../deploy.md) for the Linux profile. The nested `backend/` Go module, Rust adapter and three original Vite apps remain a separate prototype behind `make dev`. Check the profile before editing an API contract.
 
+Use [LAN mode](../lan.md) for cross-device testing. Keep generated keys and certificates under ignored `tmp/lan/`. Treat the optional [Bevy compositor](../bevy.md) in `renderer-bevy/` independently of the old `adapter/`. Run `make bevy-bench` on a GPU to check Rust and Go frame exchange and recovery. The default MVP must still build without Cargo.
+
 Start with the root `AGENTS.md` when present. This page adds the owner's product constraints and a task-specific reading path. The [current contract](../events.md) supersedes the historical `adapter.command` examples. Treat the [roadmap](../../TODO.md) as work to do. Proposed packages and commands do not exist until verified in the tree.
 
 For a fresh session, use `Read docs/agents/README.md and TODO.md. Work on M01 only. Check its prerequisites before editing. Report the evidence for each acceptance case.` Replace M01 with the selected task ID.

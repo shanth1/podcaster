@@ -1,0 +1,20 @@
+services:
+  web:
+    volumes: !reset []
+    tmpfs:
+      - /recordings:uid=65532,gid=65532,mode=0700,size=128m
+  livekit:
+    command: --config /etc/livekit.yaml --node-ip ${MVP_MEDIA_IP}
+    ports: !override
+      - "127.0.0.1:19880:7880"
+      - "${MVP_MEDIA_IP}:19881:19881/tcp"
+      - "${MVP_MEDIA_IP}:19882:19882/udp"
+    volumes: !override
+      - "${HYBRID_DIR}/livekit.yaml:/etc/livekit.yaml:ro"
+  caddy:
+    ports: !override
+      - "127.0.0.1:19443:19443"
+      - "127.0.0.1:19444:19444"
+    volumes: !override
+      - "${HYBRID_DIR}/Caddyfile:/etc/caddy/Caddyfile:ro"
+      - "${HYBRID_DIR}/tls:/tls:ro"

@@ -22,11 +22,14 @@
 | [Студия](../mvp/internal/studio/server.go), [тест](../mvp/internal/studio/server_test.go) | Роли, приглашение, управление запуском, общий чат и SSE |
 | [Адаптер](../mvp/internal/rtc/livekit.go), [тест](../mvp/internal/rtc/livekit_test.go) | Права в звонке и закрытие комнаты |
 | [Приложение](../frontend/apps/station/src/main.tsx), [API](../frontend/apps/station/src/api.ts), [чат](../frontend/apps/station/src/Chat.tsx) | Экраны студии, гостя и зрителя |
+| [Захват](../frontend/apps/station/src/devices.ts), [панель](../frontend/apps/station/src/DevicePanel.tsx) | Доступ к устройствам и выбор входов |
 | [Медиа](../frontend/apps/station/src/media.ts), [вывод](../frontend/apps/station/src/Stage.tsx), [плеер](../frontend/apps/station/src/Program.tsx) | Устройства, подписки, индикатор микрофона и HLS |
 | [Микшер](../frontend/apps/station/src/Mixer.tsx), [звонок](../frontend/apps/station/src/useCall.ts), [сайты](../frontend/apps/station/sites) | Раздельные состояния эфира, звонка и профиля |
 | [Контракт](../mvp/internal/wire/render.proto), [координатор](../mvp/internal/program/bus.go), [запись](../mvp/internal/program/recording.go) | Назначение воркера, HLS, подтверждения настроек, файл |
 | [Воркер](../mvp/cmd/render/main.go), [входы](../mvp/internal/render/inputs.go), [декодеры](../mvp/internal/render/decode.go) | Получение задания, сигнал VP8 и Opus |
 | [Каталог](../mvp/internal/scenes/catalog.go), [композиция](../mvp/internal/render/canvas.go), [кодирование](../mvp/internal/render/encoder.go) | 2D и 3D, часы программы, процесс FFmpeg |
+| [Bevy](../renderer-bevy/src/main.rs), [WGSL](../renderer-bevy/src/scene.wgsl), [обмен кадрами](../mvp/internal/render/bevy.go) | [Эксперимент на GPU](bevy.md) |
+| [LAN](../infrastructure/mvp/lan.sh), [сертификаты и WSS](../mvp/internal/lan/lan.go) | [Два устройства в одной сети](lan.md) |
 | [Локальный запуск](../infrastructure/mvp/local.sh), [Compose](../infrastructure/mvp/server.yaml), [Dockerfile](../infrastructure/mvp/Dockerfile), [Caddy](../infrastructure/mvp/Caddyfile) | [Прогон MVP](mvp.md) и [деплой](deploy.md) |
 | [Playwright](../tests/browser/mvp.py) | Проверка WebRTC в Chromium с синтетическими устройствами |
 

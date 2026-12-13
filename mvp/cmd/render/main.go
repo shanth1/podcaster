@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"log"
 	"net/url"
@@ -33,7 +34,18 @@ func main() {
 	}
 	var creds credentials.TransportCredentials = insecure.NewCredentials()
 	if target.Scheme == "https" {
-		creds = credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12})
+		config := &tls.Config{MinVersion: tls.VersionTLS12}
+		if file := os.Getenv("WORKER_CA_FILE"); file != "" {
+			data, err := os.ReadFile(file)
+			if err != nil {
+				log.Fatal(err)
+			}
+			config.RootCAs = x509.NewCertPool()
+			if !config.RootCAs.AppendCertsFromPEM(data) {
+				log.Fatal("invalid WORKER_CA_FILE")
+			}
+		}
+		creds = credentials.NewTLS(config)
 		if target.Port() == "" {
 			target.Host += ":443"
 		}
