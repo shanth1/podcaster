@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "design": "node design.mjs",
     "build": "tsc -b && vite build",
     "build:radio": "tsc -p src/radio && vite build src/radio --outDir ../../../bin/radio-web --emptyOutDir",
     "lint": "eslint .",
