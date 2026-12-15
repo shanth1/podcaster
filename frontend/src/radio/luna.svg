@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 300">
+  <defs>
+    <radialGradient id="halo">
+      <stop stop-color="#477e70"/>
+      <stop offset="1" stop-color="#091616"/>
+    </radialGradient>
+    <pattern id="lines" width="4" height="4" patternUnits="userSpaceOnUse">
+      <path stroke="#091616" opacity=".45" d="M0 0h4"/>
+    </pattern>
+  </defs>
+  <circle cx="370" cy="175" r="225" fill="url(#halo)"/>
+  <g fill="#adf1c8">
+    <path d="M98 89h3v3h-3zm42-32h2v2h-2zm85 47h2v2h-2zm62-63h3v3h-3zm-32 145h2v2h-2zm185-120h3v3h-3zm85 70h2v2h-2zm-64 34h3v3h-3z"/>
+    <g transform="translate(357 134) rotate(-19)">
+      <circle r="76"/>
+      <path fill="#193835" d="M-34-68a76 76 0 1 1-2 135Q62 4-34-68"/>
+      <ellipse rx="158" ry="15" fill="none" stroke="#adf1c8" stroke-width="2"/>
+      <path d="M-158 0Q0 25 158 0Q0 42-158 0"/>
+    </g>
+    <path fill="#34635b" d="M0 180l72-17 102 69 64-28 49 16 100-25 64 34 119-70 30 14v127H0z"/>
+    <path fill="#173332" d="M0 195l38-12 140 63 37-9 56 5 110-26 70 30 95-33 54 12v75H0z"/>
+    <path fill="#091616" d="M0 240l138-15 120 46 97-9 76 14 169-47v71H0z"/>
+    <g transform="translate(145 176)">
+      <path fill="none" stroke="#adf1c8" stroke-width="4" d="M-26 62L0 0l24 62m-35-37 29 20h-36l29-20"/>
+      <g transform="rotate(-32)">
+        <path d="M-42-28a42 42 0 0 0 84 0Z"/>
+        <path fill="none" stroke="#adf1c8" stroke-width="2" d="M-37-28L0-58l37 30"/>
+        <circle cy="-58" r="5"/>
+      </g>
+    </g>
+  </g>
+  <path fill="url(#lines)" d="M0 0h600v300H0z"/>
+</svg>

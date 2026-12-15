@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:radio": "tsc -p src/radio && vite build src/radio --outDir ../../../bin/radio-web --emptyOutDir",
     "lint": "eslint .",
     "preview": "vite preview"
   },

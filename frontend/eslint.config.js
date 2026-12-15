@@ -22,6 +22,7 @@ export default tseslint.config(
         project: [
           resolve(__dirname, './tsconfig.app.json'),
           resolve(__dirname, './tsconfig.node.json'),
+          resolve(__dirname, './src/radio/tsconfig.json'),
         ],
         tsconfigRootDir: __dirname,
       },

@@ -18,6 +18,8 @@ func allowed(pkg, dep string) bool {
 	}
 	dep = strings.TrimPrefix(dep, project)
 	switch pkg {
+	case "cmd/radio":
+		return dep == "internal/radio"
 	case "internal/studio":
 		return dep == "internal/broadcast" || strings.HasPrefix(dep, "internal/broadcast/") || dep == "internal/chat" || dep == "internal/httpapi" || dep == "internal/program" || dep == "internal/scenes" || dep == "internal/auth" || dep == "internal/recording"
 	case "internal/program":
@@ -44,7 +46,7 @@ func TestModuleBoundaries(t *testing.T) {
 	if allowed("internal/broadcast", project+"internal/chat") || allowed("internal/chat", project+"internal/broadcast") {
 		t.Fatal("forbidden dependency accepted")
 	}
-	for _, root := range []string{"internal", "media"} {
+	for _, root := range []string{"internal", "media", "cmd/radio"} {
 		err := filepath.WalkDir(filepath.Join("../..", root), func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err

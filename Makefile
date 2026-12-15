@@ -1,10 +1,11 @@
 .DEFAULT_GOAL := help
 GO_MODULE := github.com/shanth1/podcaster/station
 BEVY_BIN := $(CURDIR)/renderer-bevy/target/release/station-bevy
-.PHONY: help setup doctor up down restart status logs pair build server renderer frontend simulator test race check test-e2e proto bevy-build bevy-bench worker provision deploy rollback
+.PHONY: help radio radio-run radio-server frontend-deps setup doctor up down restart status logs pair build server renderer frontend simulator test race check test-e2e proto bevy-build bevy-bench worker provision deploy rollback
 help:
 	@echo "make setup | doctor | up [NATIVE=1] [GPU=1] [LAN=1] [SITE=classroom] | up MOCK=1"
 	@echo "make status | logs | restart | down"
+	@echo "make radio | radio-run [RADIO_PORT=8091]"
 	@echo "make build | check | test | race | test-e2e | proto | bevy-bench"
 	@echo "make provision | deploy [VERSION=...] | rollback | worker [GPU=1]"
 setup doctor up down restart pair:
@@ -12,8 +13,17 @@ setup doctor up down restart pair:
 status logs:
 	@python3 scripts/$(if $(filter prod,$(ENV)),deploy,station).py $@
 build: frontend server renderer
-frontend:
-	cd frontend && yarn install --immutable && yarn build
+frontend-deps:
+	cd frontend && yarn install --immutable
+frontend: frontend-deps
+	cd frontend && yarn build
+RADIO_PORT ?= 8091
+radio-server:
+	cd backend && CGO_ENABLED=0 go build -mod=readonly -trimpath -o ../bin/radio ./cmd/radio
+radio: frontend-deps radio-server
+	cd frontend && yarn build:radio
+radio-run: radio
+	./bin/radio -port $(RADIO_PORT)
 server:
 	cd backend && CGO_ENABLED=0 go build -mod=readonly -trimpath -o ../bin/station-server ./cmd/server
 renderer:
@@ -25,7 +35,7 @@ test:
 	python3 -m unittest discover -s tests/scripts
 race:
 	cd backend && go test -race ./...
-check: test build simulator
+check: test build simulator radio
 	@test -z "$$(gofmt -l backend)" || (gofmt -l backend && exit 1)
 	cd backend && go vet ./...
 	@cd backend && ! go list -tags lite -deps ./cmd/simulator | grep -q '/internal/chat$$'
