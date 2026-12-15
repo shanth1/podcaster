@@ -1,5 +1,7 @@
 # Agent workflow
 
+For interface work, read [the design code](../../design/DESIGN.md). When reviewing references, follow the [discovery workflow](../../design/references/README.md) and check local files even if Git ignores them.
+
 For product scope, start with the [human roadmap](../../ROADMAP.md) and [product boundaries and Radio task brief](products.md). Treat the [brainstorm](../ideas/radio-station.md) as research and proposals.
 
 Read [AGENTS.md](../../AGENTS.md), the [engineering backlog](../../TODO.md), [source map](../index.md) and relevant [contracts](../events.md). Use the [task brief](task.md) to define evidence before modifying behavior. Check Git status and preserve local changes, certificates, recordings and settings.

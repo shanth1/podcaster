@@ -5,6 +5,11 @@
 - Read [the product roadmap](ROADMAP.md) and [agent notes](docs/agents/products.md) for cross-product or Radio work. The [brainstorm](docs/ideas/radio-station.md) records options. Track engineering work in [TODO.md](TODO.md).
 - Keep Radio independently buildable with `make radio`. Reuse small modules when behavior and trust boundaries match. Keep Studio privileges, renderer access and invitations out of Radio.
 
+## Interface design
+
+- Before designing or changing any interface, read [the platform design code](design/DESIGN.md). Apply agreed rules across products. While it is a draft, preserve local conventions for undecided details.
+- For design discovery, follow [the reference workflow](design/references/README.md). Inspect the directory directly, including ignored files and subdirectories. Discuss concrete examples with the owner before recording preferences. Save the synthesis in `design/analysis.md` and agreed rules in `design/DESIGN.md` so future sessions can use them without the original files.
+
 ## Layout
 
 - `backend/` is a single Go module. Entry points are `cmd/server`, `cmd/renderer`, the offline test tool `cmd/simulator` and the local Radio demo `cmd/radio`. Keep the server buildable with CGO disabled.
