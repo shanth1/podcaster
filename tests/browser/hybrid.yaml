@@ -4,11 +4,11 @@ services:
     tmpfs:
       - /recordings:uid=65532,gid=65532,mode=0700,size=128m
   livekit:
-    command: --config /etc/livekit.yaml --node-ip ${MVP_MEDIA_IP}
+    command: --config /etc/livekit.yaml --node-ip ${STATION_MEDIA_IP}
     ports: !override
       - "127.0.0.1:19880:7880"
-      - "${MVP_MEDIA_IP}:19881:19881/tcp"
-      - "${MVP_MEDIA_IP}:19882:19882/udp"
+      - "${STATION_MEDIA_IP}:19881:19881/tcp"
+      - "${STATION_MEDIA_IP}:19882:19882/udp"
     volumes: !override
       - "${HYBRID_DIR}/livekit.yaml:/etc/livekit.yaml:ro"
   caddy:

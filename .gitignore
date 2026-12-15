@@ -20,4 +20,10 @@ dist-web/
 
 # System
 tmp/
-infrastructure/mvp/.env
+.env
+.env.*
+!.env.example
+/data/
+__pycache__/
+
+target/

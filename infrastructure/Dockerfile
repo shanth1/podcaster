@@ -1,0 +1,34 @@
+FROM node:24.13.0-bookworm-slim AS client
+WORKDIR /src/frontend
+COPY frontend/package.json frontend/yarn.lock frontend/.yarnrc.yml ./
+RUN corepack enable && yarn install --immutable
+COPY frontend/ ./
+COPY backend/internal/station/web/feed.js /src/backend/internal/station/web/feed.js
+ARG STATION_SITE=default
+RUN yarn build
+
+FROM golang:1.25.5-bookworm AS modules
+WORKDIR /src
+COPY backend/go.mod backend/go.sum ./
+RUN go mod download
+
+FROM modules AS api
+COPY backend/ ./
+RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -o /out/station ./cmd/server
+
+FROM modules AS renderer-build
+RUN apt-get update && apt-get install -y --no-install-recommends libvpx-dev libopus-dev
+COPY backend/ ./
+RUN go build -mod=readonly -trimpath -o /out/render ./cmd/renderer
+
+FROM debian:bookworm-slim AS renderer
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libvpx7 libopus0 ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY --from=renderer-build /out/render /render
+USER 65532:65532
+ENTRYPOINT ["/render"]
+
+FROM scratch AS web
+COPY --from=api /out/station /station
+COPY --from=client /src/frontend/dist /web
+USER 65532:65532
+ENTRYPOINT ["/station","-addr",":8090","-rpc",":18091","-web","/web"]

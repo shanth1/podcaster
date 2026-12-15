@@ -1,25 +1,36 @@
 {
-  "name": "podcaster",
+  "name": "@app/station",
   "private": true,
-  "packageManager": "yarn@4.12.0",
-  "workspaces": [
-    "apps/*",
-    "packages/*"
-  ],
+  "version": "0.0.0",
+  "type": "module",
   "scripts": {
-    "dev:conference": "yarn workspace @app/conference dev",
-    "dev:mixer": "yarn workspace @app/mixer dev",
-    "dev:viewer": "yarn workspace @app/viewer dev",
-    "dev": "concurrently \"yarn dev:conference\" \"yarn dev:mixer\" \"yarn dev:viewer\" --kill-others --prefix-colors auto",
-    "build": "yarn workspaces foreach -A --exclude podcaster run build",
-    "lint": "yarn workspaces foreach -A --exclude podcaster run lint"
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "eslint .",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "hls.js": "^1.6.15",
+    "livekit-client": "^2.17.2",
+    "qrcode.react": "4.2.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
   },
   "devDependencies": {
-    "@types/node": "^25.3.0",
-    "@types/react": "^19.2.14",
+    "@eslint/js": "^9.39.1",
+    "@types/dom-mediacapture-record": "^1.0.22",
+    "@types/node": "^24.10.1",
+    "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
-    "concurrently": "^9.2.1",
-    "prettier": "^3.8.1",
-    "typescript": "^5.9.3"
-  }
+    "@vitejs/plugin-react": "^5.1.1",
+    "eslint": "^9.39.1",
+    "eslint-plugin-react-hooks": "^7.0.1",
+    "eslint-plugin-react-refresh": "^0.4.24",
+    "globals": "^16.5.0",
+    "prettier": "3.8.1",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.48.0",
+    "vite": "^7.3.1"
+  },
+  "packageManager": "yarn@4.12.0"
 }

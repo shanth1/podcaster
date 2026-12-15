@@ -1,0 +1,13 @@
+**
+!backend/
+!backend/**
+!frontend/
+!frontend/**
+frontend/apps
+**/node_modules
+**/dist
+**/target
+**/.env*
+**/.yarn
+**/*.log
+**/.DS_Store

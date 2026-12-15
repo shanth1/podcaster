@@ -15,4 +15,4 @@ exec ffmpeg "$@"
 ENCODER
 chmod +x "$dir/ffmpeg"
 export PATH="$dir:$PATH"
-exec sh infrastructure/mvp/local.sh
+exec make up NATIVE=1

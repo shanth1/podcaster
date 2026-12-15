@@ -1,10 +1,10 @@
 #!/bin/sh
 set -eu
-. infrastructure/mvp/address.sh
-dir="tmp/lan/$MVP_MEDIA_IP"
-export MVP_URL="https://$MVP_MEDIA_IP:${LAN_PORT:-8443}"
-curl --noproxy '*' --cacert "$dir/podcaster-ca.crt" -fsS "$MVP_URL/healthz"
-export STUDIO_KEY="$(cat "$dir/studio.txt")"
-export WATCH_KEY="$(cat "$dir/watch.txt")"
+. scripts/address.sh
+dir="data/certificates/$STATION_MEDIA_IP"
+export STATION_URL="${STATION_URL:-https://$STATION_MEDIA_IP:${LAN_PORT:-8443}}"
+curl --noproxy '*' --cacert "$dir/podcaster-ca.crt" -fsS "$STATION_URL/healthz"
+export STUDIO_KEY="$(cat "data/access/studio")"
+export WATCH_KEY="$(cat "data/access/watch")"
 export LAN_TEST_SPKI="$(openssl x509 -in "$dir/server.pem" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64)"
-python3 tests/browser/mvp.py
+python3 tests/browser/station.py

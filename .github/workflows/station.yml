@@ -1,35 +1,22 @@
 name: Station
-
 on: [push, pull_request]
-
 permissions:
   contents: read
-
 jobs:
-  local:
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
-          cache: false
-      - run: make check race build
-        env:
-          GOPROXY: "off"
-  mvp:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: mvp/go.mod
-          cache-dependency-path: mvp/go.sum
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version: 24.13.0
       - run: sudo apt-get update && sudo apt-get install -y libvpx-dev libopus-dev ffmpeg protobuf-compiler
       - run: corepack enable
-      - run: make mvp-proto
-      - run: git diff --exit-code -I '^// .*protoc[[:space:]]*v' -- mvp/internal/wire
-      - run: make mvp-check
+      - run: make proto
+      - run: git diff --exit-code -I '^// .*protoc[[:space:]]*v' -- backend/internal/wire
+      - run: make check race
+      - run: make up MOCK=1 && make status && make down

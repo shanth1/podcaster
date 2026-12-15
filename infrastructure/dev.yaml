@@ -1,0 +1,38 @@
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: infrastructure/Dockerfile
+      target: web
+      args:
+        STATION_SITE: ${STATION_SITE:-default}
+    user: "${DEV_UID}:${DEV_GID}"
+    environment:
+      STUDIO_KEY: ${STUDIO_KEY:-}
+      WATCH_KEY: ${WATCH_KEY:-}
+      WORKER_KEY: ${WORKER_KEY}
+      LIVEKIT_SECRET: ${LIVEKIT_SECRET}
+      LIVEKIT_URL: ${LIVEKIT_URL}
+      LIVEKIT_API: http://livekit:${SIGNAL_PORT}
+      RENDER_SIGNAL_URL: ws://livekit:${SIGNAL_PORT}
+      RECORDINGS_DIR: /recordings
+      PAIR_DIR: /pair
+      DEV_LOOPBACK: ${DEV_LOOPBACK}
+      STATION_TLS_DOMAIN: ${STATION_TLS_DOMAIN:-}
+      STATION_LAN_DIR: ${STATION_LAN_DIR:-}
+    volumes:
+      - ../data/pair:/pair
+      - ${DEV_RECORDINGS}:/recordings
+      - ${DEV_TLS}:/tls
+    ports:
+      - "${DEV_BIND}:8090"
+    depends_on: [livekit]
+  render:
+    build:
+      context: ..
+      dockerfile: infrastructure/Dockerfile
+      target: renderer
+    environment:
+      WORKER_KEY: ${WORKER_KEY}
+      WORKER_URL: http://web:18091
+    depends_on: [web]

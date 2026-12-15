@@ -21,7 +21,7 @@ with sync_playwright() as p:
             return stream;
         };
     """)
-    tab.goto(os.getenv("MVP_URL", "http://127.0.0.1:8090") + "/studio")
+    tab.goto(os.getenv("STATION_URL", "http://127.0.0.1:8090") + "/studio")
 
     def click(name):
         tab.get_by_role("button", name=name, exact=True).click()
