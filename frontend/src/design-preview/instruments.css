@@ -1,0 +1,142 @@
+.project {
+  padding-top: 20px;
+  gap: 20px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.dial svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  --dial: color-mix(in srgb, var(--accent) 70%, var(--ink));
+}
+.sl[data-theme='light'] .dial svg {
+  --dial: var(--ink);
+}
+.planet {
+  background: radial-gradient(var(--line) 0.8px, transparent 0.9px) center /
+    20px 20px;
+}
+.planet .sl-meta {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  translate: -50% 0;
+  width: max-content;
+  background: var(--bg);
+}
+.switch,
+.choices,
+.strip,
+.meters,
+.transport {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.switch,
+.strip {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+.switch {
+  margin-bottom: 8px;
+}
+.switch :is(button, a),
+.choices button {
+  flex: 1;
+}
+.switch :is(button, a),
+.chapters button {
+  text-align: left;
+  min-height: 44px;
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: var(--muted);
+  border: none;
+  border-radius: 0;
+  padding: 0 6px;
+}
+.switch :is(a, button) {
+  font-weight: 650;
+  justify-content: center;
+}
+.switch :is([aria-pressed='true'], [aria-current]),
+.chapters [aria-current] {
+  color: var(--ink);
+  box-shadow: inset 0 -3px var(--accent);
+}
+.switch a:hover {
+  background: var(--panel);
+}
+.choices button {
+  font-size: 14px;
+  padding-inline: 4px;
+}
+.choices [aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--panel);
+}
+.chapters {
+  display: grid;
+}
+.chapters [aria-current] {
+  box-shadow: inset 3px 0 var(--accent);
+  background: var(--panel);
+}
+.desk,
+.deck,
+.wreck {
+  width: min(100%, 520px);
+  margin: auto;
+}
+.wreck {
+  width: min(72%, 360px);
+  padding-top: 12px;
+}
+.wreck svg {
+  overflow: visible;
+}
+.console a.plain {
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  color: inherit;
+}
+.desk {
+  font-family: var(--mono);
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  padding: clamp(10px, 2vw, 24px);
+  border-radius: 12px;
+}
+.meters {
+  padding-block: clamp(8px, 2vw, 20px);
+}
+.recording {
+  color: var(--error);
+}
+.scope {
+  height: clamp(68px, 16vw, 160px);
+  background: radial-gradient(var(--line) 1px, transparent 1.1px) center / 10px
+    10px var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.transport input {
+  flex: 1;
+  accent-color: var(--ink);
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+@media (min-width: 720px) {
+  .project {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 4vw;
+  }
+}

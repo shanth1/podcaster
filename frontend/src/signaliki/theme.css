@@ -115,7 +115,7 @@
 .sl[data-motion='off'] *,
 .sl[data-motion='off'] *::before,
 .sl[data-motion='off'] *::after {
-  animation: none !important;
+  animation-play-state: paused !important;
   transition: none !important;
 }
 @media (prefers-reduced-motion: reduce) {

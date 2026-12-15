@@ -1,22 +1,21 @@
 import { t } from '../language';
-import type { Project } from './Ships';
-export const ids: Project[] = [
-  'station',
-  'radio',
-  'studio',
-  'podcasts',
-  'arcade',
-];
+
+export const modules = ['station', 'radio', 'studio', 'arcade'] as const;
+export type Module = (typeof modules)[number];
+export type Project = Module | 'podcasts';
+
 export function projectNames() {
   return {
-    station: t('Станция', 'Station'),
+    station: t('Эфир', 'Channel'),
     radio: t('Радио', 'Radio'),
-    studio: t('Студия', 'Studio'),
+    studio: t('Рубка', 'Bridge'),
     podcasts: t('Подкасты', 'Podcasts'),
-    arcade: t('Игротека', 'Arcade'),
+    arcade: t('Лаунж', 'Lounge'),
   };
 }
 
 export function projectFromHash(): Project | undefined {
-  return ids.find((id) => location.hash === '#' + id);
+  return location.hash === '#podcasts'
+    ? 'podcasts'
+    : modules.find((id) => location.hash === '#' + id);
 }

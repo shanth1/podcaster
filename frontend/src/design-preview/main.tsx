@@ -3,9 +3,9 @@ import { createRoot } from 'react-dom/client';
 import { changeLanguage, t, useLanguage } from '../language';
 import '../signaliki/theme.css';
 import './preview.css';
+import './instruments.css';
 import { MapView } from './Map';
-import { projectFromHash, projectNames } from './projects';
-import type { Project } from './Ships';
+import { projectFromHash, projectNames, type Project } from './projects';
 import { ProjectView } from './Views';
 
 function useQuery(query: string) {
@@ -110,7 +110,11 @@ export function Preview() {
           />
         </main>
       ) : (
-        <MapView selected={selected} select={select} wide={wide} />
+        <MapView
+          selected={selected === 'podcasts' ? 'station' : selected}
+          select={select}
+          wide={wide}
+        />
       )}
     </div>
   );

@@ -1,21 +1,23 @@
 import { useEffect, useRef } from 'react';
+import { drawSignal, type Shape } from './drawSignal';
 
 // Only receives visual state. No microphone, network or session dependencies.
+export type Display = { motion: boolean; theme: 'dark' | 'light' };
+
 export function SignalField({
   shape,
   motion,
   level = 0,
   theme,
-}: {
-  shape: 'ring' | 'planet' | 'wave';
-  motion: boolean;
+}: Display & {
+  shape: Shape;
   level?: number;
-  theme: 'dark' | 'light';
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const energy = useRef(level);
   const refresh = useRef<() => void>(() => {});
   const elapsed = useRef(0);
+  const tilt = useRef(0);
   useEffect(() => {
     energy.current = level;
     refresh.current();
@@ -29,125 +31,83 @@ export function SignalField({
     const ink = color('ink');
     const accent = color('accent');
     const second = color('blue');
-    const tau = 2 * Math.PI;
+    // Rasterize each glyph and colour once per size, at the display density.
+    const atlas = document.createElement('canvas');
+    const cell = 20;
+
     let width = 0,
       height = 0,
       previous = 0,
+      next = 0,
+      ratio = 1,
       frame = 0;
     let pointer = 0,
-      tilt = 0,
-      visible = true;
+      visible = false;
     const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 
     function draw() {
+      if (!visible || document.hidden || !width || !height) return;
       const t = elapsed.current / 1000;
-      const r = Math.min(height, width) * 0.35;
-      const e = energy.current;
-      ctx.clearRect(0, 0, width, height);
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.font = 'bold ' + Math.max(9, Math.min(14, r / 9)) + 'px monospace';
+
       function mark(x: number, y: number, density: number, index: number) {
-        ctx.globalAlpha = Math.min(1, 0.22 + 0.78 * density);
-        ctx.fillStyle =
+        const row =
           index % 7 === 0 || (theme === 'light' && index % 2)
-            ? ink
+            ? 0
             : index % 5 === 0
-              ? second
-              : accent;
-        ctx.fillText(
+              ? 1
+              : 2;
+        const col =
           density > 0.85
             ? index % 3
-              ? '+'
-              : 'o'
+              ? 0
+              : 1
             : density > 0.55
               ? index % 2
-                ? ':'
-                : '×'
-              : '.',
-          width / 2 + x,
-          height / 2 + y
+                ? 2
+                : 3
+              : 4;
+        ctx.globalAlpha = Math.min(1, 0.22 + 0.78 * density);
+        const size = cell * ratio;
+        ctx.drawImage(
+          atlas,
+          col * size,
+          row * size,
+          size,
+          size,
+          (width - cell) / 2 + x,
+          (height - cell) / 2 + y,
+          cell,
+          cell
         );
       }
-      if (shape === 'planet') {
-        for (let row = -16; row <= 16; row++) {
-          const lat = ((row / 17) * Math.PI) / 2;
-          const radius = r * Math.cos(lat);
-          const count = Math.ceil(76 * Math.cos(lat));
-          for (let col = 0; col < count; col++) {
-            const lon = (col / count) * tau + t * 0.055 + tilt;
-            if (Math.cos(lon) < 0) continue;
-            const x = radius * Math.sin(lon),
-              y = r * Math.sin(lat);
-            const d =
-              0.52 +
-              0.24 * Math.cos(lat * 15 + lon * 3) +
-              0.22 * Math.sin(lon * 4 - lat * 9);
-            mark(x * 0.96 + y * 0.28, y * 0.96 - x * 0.28, d, row * 101 + col);
-          }
-        }
-        ctx.globalAlpha = 0.8;
-        ctx.strokeStyle = ink;
-        ctx.beginPath();
-        ctx.ellipse(
-          width / 2,
-          height / 2,
-          r * 1.65,
-          r * 0.28,
-          -0.31,
-          0,
-          Math.PI
-        );
-        ctx.stroke();
-        const a = t / 8;
-        mark(
-          r * 1.56 * Math.cos(a) + r * 0.09 * Math.sin(a),
-          r * 0.27 * Math.sin(a) - r * 0.5 * Math.cos(a),
-          1,
-          0
-        );
-      } else if (shape === 'ring') {
-        for (let i = 0; i < 92; i++) {
-          const angle = (tau * i) / 92 + t * 0.08 + tilt;
-          const ripple =
-            Math.sin(angle * 5 - t * 0.9) +
-            0.45 * Math.cos(angle * 11 + t * 0.65);
-          for (let j = -5; j <= 5; j++) {
-            const a = angle + j * 0.018 * Math.cos(angle * 3 + t * 0.5);
-            const radius =
-              r *
-              (0.89 +
-                0.05 * Math.sin(t * 0.9) +
-                j * 0.055 +
-                ripple * (0.09 - e * 0.075));
-            mark(
-              radius * Math.cos(a),
-              radius * Math.sin(a),
-              1 - Math.abs(j) * 0.16,
-              i * 13 + j
-            );
-          }
-        }
-      } else {
-        for (let x = -width / 2 + 6; x < width / 2; x += 10) {
-          const y =
-            Math.sin(x / 34 + t + tilt) * Math.cos(x / 78 - t * 0.4) * r * e;
-          for (let j = -2; j <= 2; j++)
-            mark(x, y + j * 10, 1 - 0.36 * Math.abs(j), Math.round(x / 10) + j);
-        }
-      }
+      drawSignal({
+        ctx,
+        shape,
+        width,
+        height,
+        t,
+        tilt: tilt.current,
+        level: energy.current,
+        ink,
+        mark,
+      });
     }
     function tick(now: number) {
-      if (now - previous >= 1000 / 24) {
-        elapsed.current += Math.min(70, now - previous);
+      if (now >= next - 1) {
+        const dt = previous ? Math.min(70, now - previous) : 0;
+        elapsed.current += dt;
+        // Keep fractional time on high-refresh screens.
+        const interval = 1000 / 60;
+        next = next && now - next < interval ? next + interval : now + interval;
         previous = now;
-        tilt += (pointer - tilt) * 0.08;
+        tilt.current += (pointer - tilt.current) * (1 - Math.exp(-dt / 380));
         draw();
       }
       frame = requestAnimationFrame(tick);
     }
     function sync() {
       cancelAnimationFrame(frame);
+      previous = next = 0;
       if (!visible || document.hidden) return;
       draw();
       if (motion && !reduce.matches) frame = requestAnimationFrame(tick);
@@ -159,12 +119,28 @@ export function SignalField({
       pointer = 0;
     }
     const size = new ResizeObserver(() => {
-      const ratio = Math.min(2, window.devicePixelRatio);
+      ratio = Math.min(2, window.devicePixelRatio);
       width = canvas.clientWidth;
       height = canvas.clientHeight;
       canvas.width = width * ratio;
       canvas.height = height * ratio;
       ctx.scale(ratio, ratio);
+      atlas.width = cell * 5 * ratio;
+      atlas.height = cell * 3 * ratio;
+      const pen = atlas.getContext('2d')!;
+      pen.scale(ratio, ratio);
+      pen.textAlign = 'center';
+      pen.textBaseline = 'middle';
+      pen.font =
+        'bold ' +
+        Math.max(9, Math.min(14, (Math.min(width, height) * 0.35) / 9)) +
+        'px monospace';
+      [ink, second, accent].forEach((colour, row) => {
+        pen.fillStyle = colour;
+        Array.from('+o:×.').forEach((glyph, col) =>
+          pen.fillText(glyph, (col + 0.5) * cell, (row + 0.5) * cell)
+        );
+      });
       sync();
     });
     const view = new IntersectionObserver(([entry]) => {

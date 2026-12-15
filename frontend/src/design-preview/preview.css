@@ -58,13 +58,19 @@
   font-weight: 550;
   letter-spacing: -0.03em;
 }
+
 .board {
   position: relative;
   flex: 1;
-  min-height: max(410px, calc(var(--hull) * 3.65));
+  min-height: 400px;
   overflow: clip;
-  max-height: 850px;
-  --hull: clamp(94px, min(30vw, 15svh), 136px);
+}
+.assembly {
+  width: min(100%, clamp(260px, calc(65svh - 180px), 470px));
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
 }
 .sky,
 .links {
@@ -76,10 +82,14 @@
 }
 .sky {
   color: var(--muted);
-  font-family: var(--mono);
+  fill: var(--edge);
+  font: 12px var(--mono);
 }
-.sl-module[data-docked='true'][data-signal='station'] {
-  width: calc(var(--hull) * 1.13);
+.project-list .sl-hull {
+  overflow: visible;
+}
+.project-list [data-signal='radio'] .sl-hull svg {
+  transform: translateY(12%) scale(0.78);
 }
 .project-list {
   display: grid;
@@ -122,9 +132,7 @@
   height: clamp(200px, 38svh, 360px);
   position: relative;
 }
-.project[data-signal='studio'] .field {
-  height: clamp(94px, 19svh, 180px);
-}
+
 .frequency {
   position: absolute;
   left: 50%;
@@ -177,7 +185,7 @@
 }
 .level {
   transform-box: fill-box;
-  transform-origin: bottom;
+  transform-origin: center;
   animation: pulse 3s ease-in-out infinite alternate;
 }
 @keyframes rotate {
@@ -206,14 +214,10 @@
     padding-block: 12px;
   }
   .board {
-    --hull: clamp(138px, 15vw, 188px);
-    min-height: 540px;
+    min-height: 360px;
   }
-  .sl-module[data-docked='true'][data-signal='station'] {
-    width: calc(var(--hull) * 1.28);
-  }
-  .sl-caption strong {
-    font-size: 17px;
+  .assembly {
+    width: min(100%, max(700px, calc(200svh - 510px)));
   }
   .readout {
     flex-direction: row;
@@ -228,12 +232,9 @@
     min-height: 52px;
   }
   .project {
-    grid-template-columns: 1.25fr 1fr;
     align-items: center;
-    gap: 4vw;
   }
-  .project .field,
-  .project[data-signal='studio'] .field {
+  .project .field {
     height: min(44vw, 560px);
   }
   .project-list {
@@ -255,25 +256,6 @@
 .preview h1:focus {
   outline: none;
 }
-.sl-hull {
-  position: relative;
-}
-.sl-hull .echo {
-  width: 140%;
-  height: auto;
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  translate: -50% -50%;
-  scale: 1 0.62;
-  pointer-events: none;
-  fill: color-mix(in srgb, var(--accent) 70%, var(--ink));
-  font: bold 10px var(--mono);
-  animation: rotate 90s linear infinite;
-}
-.sl-hull svg:last-child {
-  position: relative;
-}
 @media (max-height: 520px) {
   .readout {
     position: static;
@@ -291,7 +273,43 @@
   .readout h2 {
     font-size: 18px;
   }
-  .board {
-    min-height: 388px;
+}
+
+.flyby {
+  animation: flyby 51s linear infinite;
+  transform: translate(15%, 22%);
+}
+@keyframes flyby {
+  from {
+    transform: translate(-12%, 38%);
+  }
+  to {
+    transform: translate(110%, -6%);
+  }
+}
+@media (max-width: 719px) {
+  .board :is([data-signal='radio'], [data-signal='arcade']) .sl-caption {
+    top: 96%;
+  }
+  .readout p {
+    min-height: 2lh;
+  }
+
+  .preview .field {
+    max-height: 86vw;
+  }
+}
+
+.tuner {
+  animation: tune 13s ease-in-out infinite alternate;
+}
+@keyframes tune {
+  0%,
+  20% {
+    transform: translateX(-22px);
+  }
+  60%,
+  100% {
+    transform: translateX(6px);
   }
 }

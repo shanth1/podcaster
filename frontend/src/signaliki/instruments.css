@@ -1,0 +1,26 @@
+.sl-gauge {
+  width: 100%;
+  min-width: 0;
+  font-family: var(--mono);
+}
+.sl-gauge .needle {
+  transition: transform var(--change) var(--ease);
+}
+.sl-tape {
+  display: block;
+  width: 100%;
+  font-family: var(--mono);
+}
+.sl-tape .spindle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sl-wind 9s linear infinite paused;
+}
+.sl-tape[data-playing='true'] .spindle {
+  animation-play-state: running;
+}
+@keyframes sl-wind {
+  to {
+    transform: rotate(360deg);
+  }
+}

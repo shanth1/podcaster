@@ -1,33 +1,29 @@
-.sl .sl-module {
+.sl-module {
   display: flex;
   align-items: center;
-  text-align: left;
-  border: 0;
-  background: transparent;
-  padding: 0;
   gap: 12px;
+  color: var(--ink);
+  text-decoration: none;
+  min-height: 44px;
 }
 .sl-module[data-docked='true'] {
   position: absolute;
   transform: translate(-50%, -50%);
-  width: var(--hull, 112px);
   flex-direction: column;
-  text-align: center;
 }
 .sl-hull {
   display: block;
   width: 100%;
-  aspect-ratio: 1.5;
-  color: var(--ink);
-  transition: transform var(--change) var(--ease);
+  aspect-ratio: 200 / 144;
 }
 .sl-hull svg {
   display: block;
   width: 100%;
   height: 100%;
+  overflow: visible;
 }
 .sl-module[data-docked='false'] .sl-hull {
-  width: 82px;
+  width: 100px;
 }
 .sl-module[data-docked='true'] .sl-caption {
   position: absolute;
@@ -35,53 +31,53 @@
   white-space: nowrap;
   text-align: center;
 }
+.sl-module[data-above='true'] .sl-caption {
+  top: auto;
+  bottom: 100%;
+}
 .sl-caption {
   display: grid;
-  padding: 2px 6px;
+  padding: 2px 4px;
   background: var(--bg);
   border-radius: 4px;
   line-height: 1.25;
 }
 .sl-caption strong {
-  padding: 2px 6px;
+  padding: 3px 8px;
   border-radius: 3px;
-  font-size: 15px;
+  font-size: clamp(15px, 1.5vw, 19px);
 }
 .sl-caption b {
   color: var(--ink);
 }
-.sl-module[data-state='fault'] .sl-meta {
+.sl-module[data-state='fault'] :is(.sl-meta, b) {
   color: var(--error);
 }
-.sl-module[data-state='fault'] b {
-  color: inherit;
-}
-.sl-module[aria-pressed='true'] strong {
+.sl-module[aria-current] strong {
   color: var(--night);
   background: var(--accent);
 }
 .sl-module:focus-visible .sl-caption {
   outline: 2px solid var(--ink);
 }
-@media (hover: hover) {
-  .sl-module:hover .sl-hull {
-    transform: translateY(-3px);
-  }
-  .sl-module:hover strong {
-    text-decoration: underline;
-  }
-}
-.sl-module:active .sl-hull {
-  transform: scale(0.97);
-}
-.sl-dock path {
-  vector-effect: non-scaling-stroke;
+.sl-module:is(:hover, :active) strong {
+  text-decoration: underline;
 }
 .sl-packet {
-  animation: sl-travel 9s linear infinite;
+  animation: sl-travel 4s linear infinite;
 }
 @keyframes sl-travel {
   to {
-    stroke-dashoffset: -189;
+    stroke-dashoffset: -80;
   }
+}
+
+.sl-target {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  stroke: color-mix(in srgb, var(--accent) 72%, var(--ink));
+}
+.sl[data-theme='light'] .sl-target {
+  stroke: var(--ink);
 }
