@@ -2,6 +2,7 @@
 
 | Область | Вход |
 | --- | --- |
+| Сигналики | [Дизайн-код и профили приложений](../design/DESIGN.md), [стили и компоненты](../frontend/src/signaliki), [макет](../frontend/src/design-preview), [проверка](../tests/browser/design.py) |
 | Radio | [Go-команда](../backend/cmd/radio/main.go), [сервер](../backend/internal/radio), [клиент](../frontend/src/radio), [общая локализация](../frontend/src/language.ts), [проверка](../tests/browser/radio.py) |
 | Запуск и состояние | [Makefile](../Makefile), [локальный контроллер](../scripts/station.py), [определение адреса](../scripts/address.sh) |
 | Сервер | [Точка входа](../backend/cmd/server/main.go), [студия](../backend/internal/studio), [доступ](../backend/internal/auth), [HTTPS](../backend/internal/lan) |

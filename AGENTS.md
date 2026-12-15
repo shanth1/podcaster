@@ -7,7 +7,8 @@
 
 ## Interface design
 
-- Before designing or changing any interface, read [the platform design code](design/DESIGN.md). Apply agreed rules across products. While it is a draft, preserve local conventions for undecided details.
+- Before designing or changing an interface, read the [Signaliki design code](design/DESIGN.md) and its linked product profile under [design/apps](design/apps). Apply agreed rules and keep prototype choices distinct from approved behavior. Preserve local conventions for undecided details.
+- Use [shared styles and components](frontend/src/signaliki) for matching visual behavior. Keep the [offline examples](frontend/src/design-preview) out of production imports. For shared design changes, update the rules and examples together. Run `yarn design` in frontend and `python3 tests/browser/design.py` from the root. Review phone and desktop, RU/EN, both themes, keyboard and reduced motion.
 - For design discovery, follow [the reference workflow](design/references/README.md). Inspect the directory directly, including ignored files and subdirectories. Discuss concrete examples with the owner before recording preferences. Save the synthesis in `design/analysis.md` and agreed rules in `design/DESIGN.md` so future sessions can use them without the original files.
 
 ## Layout
