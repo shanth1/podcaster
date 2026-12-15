@@ -1,0 +1,42 @@
+.preview .catalog {
+  width: min(100%, 940px);
+  padding-block: 36px 64px;
+}
+.catalog section {
+  border-top: 1px solid var(--line);
+  margin-top: 24px;
+  padding-top: 20px;
+}
+.catalog h2 {
+  font: 500 15px var(--mono);
+  color: var(--muted);
+  margin-bottom: 20px;
+}
+.catalog .gallery-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+}
+.catalog .states,
+.catalog .instruments {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.catalog .trace,
+.catalog .sl-gauge {
+  width: 46%;
+  height: 100px;
+}
+.catalog .states [aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--panel);
+}
+@media (min-width: 720px) {
+  .catalog .gallery-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8%;
+  }
+}

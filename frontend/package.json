@@ -8,8 +8,9 @@
     "design": "node design.mjs",
     "build": "tsc -b && vite build",
     "build:radio": "tsc -p src/radio && vite build src/radio --outDir ../../../bin/radio-web --emptyOutDir",
-    "lint": "eslint .",
-    "preview": "vite preview"
+    "lint": "eslint . && node design.check.mjs",
+    "preview": "vite preview",
+    "design:lib": "node signaliki.mjs && tsc -p tsconfig.signaliki.json"
   },
   "dependencies": {
     "hls.js": "^1.6.15",

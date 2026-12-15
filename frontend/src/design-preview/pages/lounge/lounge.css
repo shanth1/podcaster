@@ -1,0 +1,16 @@
+.wreck {
+  margin: auto;
+}
+.wreck {
+  width: min(72%, 360px);
+  padding-top: 12px;
+}
+.wreck svg {
+  overflow: visible;
+}
+.console a.plain {
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  color: inherit;
+}

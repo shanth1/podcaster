@@ -1,3 +1,4 @@
+import './design.check.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { build } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -10,7 +11,7 @@ const [{ output }] = await build({
   build: {
     write: false,
     lib: {
-      entry: 'src/design-preview/main.tsx',
+      entry: 'src/design-preview/app/main.tsx',
       formats: ['iife'],
       name: 'SignalikiPreview',
     },

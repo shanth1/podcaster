@@ -1,0 +1,58 @@
+.module-art {
+  font-family: var(--mono);
+}
+.art-rotor {
+  animation: art-spin 32s linear infinite;
+}
+.art-wave {
+  animation: art-level 1.65s ease-in-out infinite alternate;
+}
+.art-echo {
+  animation: art-send 3.6s ease-in-out infinite;
+}
+.art-tuner {
+  animation: art-seek 9s ease-in-out infinite alternate;
+}
+@keyframes art-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes art-level {
+  to {
+    transform: scaleY(0.38);
+  }
+}
+@keyframes art-send {
+  0%,
+  100% {
+    opacity: 0.22;
+  }
+  45% {
+    opacity: 1;
+  }
+}
+@keyframes art-seek {
+  0%,
+  15% {
+    transform: translateX(-22px);
+  }
+  70%,
+  100% {
+    transform: translateX(26px);
+  }
+}
+
+.art-rotor,
+.art-wave {
+  transform-origin: center;
+  transform-box: fill-box;
+}
+.sl-module:is([data-state='unknown'], [data-state='fault']) .module-art * {
+  animation-play-state: paused;
+}
+@media (max-width: 900px) {
+  .module-art {
+    stroke-width: 1.55;
+  }
+}

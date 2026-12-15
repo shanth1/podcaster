@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src/signaliki",
+    "outDir": "../tmp/signaliki/types",
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "noEmit": false,
+    "types": ["react"]
+  },
+  "include": ["src/signaliki"]
+}

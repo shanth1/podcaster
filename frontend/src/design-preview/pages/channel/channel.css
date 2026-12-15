@@ -1,0 +1,71 @@
+.deck {
+  width: min(100%, 520px);
+  margin: auto;
+}
+.switch,
+.transport {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.switch {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+.planet {
+  background: radial-gradient(var(--line) 0.8px, transparent 0.9px) center /
+    20px 20px;
+}
+.planet .sl-meta {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  translate: -50% 0;
+  width: max-content;
+  background: var(--bg);
+}
+.switch {
+  margin-bottom: 8px;
+}
+.switch a {
+  flex: 1;
+}
+.switch a,
+.chapters button {
+  text-align: left;
+  min-height: 44px;
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: var(--muted);
+  border: none;
+  border-radius: 0;
+  padding: 0 6px;
+}
+.switch a {
+  font-weight: 650;
+  justify-content: center;
+}
+.switch [aria-current],
+.chapters [aria-current] {
+  color: var(--ink);
+  box-shadow: inset 0 -3px var(--accent);
+}
+.switch a:hover {
+  background: var(--panel);
+}
+.chapters {
+  display: grid;
+}
+.chapters [aria-current] {
+  box-shadow: inset 3px 0 var(--accent);
+  background: var(--panel);
+}
+.transport input {
+  flex: 1;
+  accent-color: var(--ink);
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}

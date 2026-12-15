@@ -1,0 +1,33 @@
+.desk {
+  width: min(100%, 520px);
+  margin: auto;
+}
+.strip,
+.meters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.strip {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+.desk {
+  font-family: var(--mono);
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  padding: clamp(10px, 2vw, 24px);
+  border-radius: 12px;
+}
+.meters {
+  padding-block: clamp(8px, 2vw, 20px);
+}
+
+.scope {
+  height: clamp(68px, 16vw, 160px);
+  background: radial-gradient(var(--line) 1px, transparent 1.1px) center / 10px
+    10px var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}

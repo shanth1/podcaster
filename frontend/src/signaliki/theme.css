@@ -1,5 +1,7 @@
 /* Import once. All roles are scoped to a Signaliki surface. */
 .sl {
+  position: relative;
+  isolation: isolate;
   --night: #111317;
   --paper: #f7f5ec;
   --aqua: #62ebce;
@@ -39,17 +41,13 @@
   --panel: #edeae0;
   --error: #ac2918;
 }
-.sl [data-signal='radio'] {
-  --accent: var(--amber);
+.sl,
+.sl [data-signal] {
+  --signal-ink: color-mix(in srgb, var(--accent) 80%, var(--ink));
 }
-.sl [data-signal='studio'] {
-  --accent: var(--blue);
-}
-.sl [data-signal='podcasts'] {
-  --accent: var(--pink);
-}
-.sl [data-signal='arcade'] {
-  --accent: var(--lime);
+.sl[data-theme='light'],
+.sl[data-theme='light'] [data-signal] {
+  --signal-ink: color-mix(in srgb, var(--accent) 40%, var(--ink));
 }
 .sl,
 .sl * {

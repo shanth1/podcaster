@@ -1,0 +1,145 @@
+.preview [data-signal='radio'] {
+  --accent: var(--amber);
+}
+.preview [data-signal='studio'] {
+  --accent: var(--blue);
+}
+.preview [data-signal='podcasts'] {
+  --accent: var(--pink);
+}
+.preview [data-signal='arcade'] {
+  --accent: var(--lime);
+}
+.preview {
+  min-height: 100svh;
+  padding-inline: var(--gap);
+  display: flex;
+  flex-direction: column;
+}
+.preview :is(h1, h2, p) {
+  margin: 0;
+}
+.preview header,
+.preview header nav {
+  display: flex;
+  align-items: center;
+}
+.preview header,
+.preview main {
+  width: min(100%, 1280px);
+  margin-inline: auto;
+}
+.preview header {
+  padding: 8px 0;
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.preview .word {
+  font-size: clamp(20px, 4vw, 30px);
+  letter-spacing: -0.065em;
+  font-weight: 750;
+}
+.preview header nav {
+  margin-left: auto;
+  gap: 2px;
+}
+.preview header nav > .sl-quiet {
+  font: 22px system-ui;
+}
+.preview p {
+  color: var(--muted);
+  font-size: 14px;
+}
+.project {
+  display: grid;
+  align-content: center;
+  flex: 1;
+  padding-block: 20px 32px;
+  gap: 20px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.field {
+  height: clamp(200px, 38svh, 360px);
+  position: relative;
+}
+
+.console {
+  display: grid;
+  gap: 12px;
+  max-width: 400px;
+  width: 100%;
+  margin-inline: auto;
+  background: var(--bg);
+  box-shadow: 0 0 32px 18px var(--bg);
+}
+.console h1 {
+  font-size: clamp(26px, 5vw, 44px);
+  line-height: 1.04;
+  letter-spacing: -0.055em;
+  margin-bottom: 12px;
+}
+@media (min-width: 720px) {
+  .preview header {
+    padding-block: 14px;
+  }
+  .project {
+    align-items: center;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 4vw;
+  }
+  .project .field {
+    height: min(44vw, 560px);
+  }
+}
+@media (max-width: 359px) {
+  .preview header {
+    gap: 6px;
+  }
+  .preview .word {
+    font-size: 18px;
+  }
+}
+@media (max-width: 480px) {
+  .preview header {
+    gap: 0;
+    flex-wrap: wrap;
+  }
+  .preview header nav {
+    gap: 0;
+  }
+  .preview header .demo {
+    display: none;
+  }
+}
+
+.preview h1:focus {
+  outline: none;
+}
+@media (max-width: 719px) {
+  .preview .field {
+    max-height: 86vw;
+  }
+}
+
+@media (max-height: 700px) {
+  .preview header {
+    padding-block: 2px;
+  }
+}
+.preview .recording {
+  --signal-ink: var(--error);
+}
+.preview .recording .sl-indicator {
+  color: var(--error);
+}
+.preview .recording .sl-indicator b {
+  animation: none;
+}
+.preview .sl-sky {
+  mask-image: linear-gradient(
+    transparent,
+    black 15%,
+    black 78%,
+    transparent 99%
+  );
+}
