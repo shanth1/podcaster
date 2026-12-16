@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from scripts import station, remote
 
@@ -40,17 +40,38 @@ class Controller(unittest.TestCase):
 
 
 class Releases(unittest.TestCase):
+    def test_domains_must_match_existing_install(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = Path(d) / 'station.env'
+            env.write_text('WEB_DOMAIN=web.example.org\nRTC_DOMAIN=rtc.example.org\n')
+            with patch.object(remote, 'ENV', env), patch.object(remote.sp, 'run') as run:
+                with self.assertRaisesRegex(ValueError, 'Domains differ'):
+                    remote.provision('web.example.org', 'other.example.org')
+                run.assert_not_called()
+
+    @patch('scripts.remote.time.sleep')
+    @patch('scripts.remote.urllib.request.urlopen')
+    def test_livekit_unavailable(self, request, sleep):
+        web = MagicMock()
+        web.__enter__.return_value.status = 204
+        rtc = MagicMock()
+        rtc.__enter__.return_value.status = 200
+        rtc.__enter__.return_value.read.return_value = b'Wrong site'
+        request.side_effect = lambda url, timeout: web if url.endswith('/healthz') else rtc
+        with self.assertRaisesRegex(RuntimeError, 'rtc.example.org'):
+            remote.wait_ready('https://web.example.org', 'https://rtc.example.org/')
+
     def test_deploy_and_rollback(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d).resolve()
             env=root/'station.env'
-            env.write_text('WEB_DOMAIN=web.example.org\nSTUDIO_KEY=secret\n')
+            env.write_text('WEB_DOMAIN=web.example.org\nRTC_DOMAIN=rtc.example.org\nSTUDIO_KEY=secret\n')
             old,new=root/'old',root/'new'
             old.mkdir()
             new.mkdir()
-            with patch.multiple(remote, BASE=root, CURRENT=root/'current', PREVIOUS=root/'previous', ENV=env), patch.object(remote,'compose') as compose, patch.object(remote,'idle') as idle, patch.object(remote.urllib.request,'urlopen') as check:
-                check.return_value.__enter__.return_value.status=204
+            with patch.multiple(remote, BASE=root, CURRENT=root/'current', PREVIOUS=root/'previous', ENV=env), patch.object(remote,'compose') as compose, patch.object(remote,'idle') as idle, patch.object(remote, 'wait_ready') as check:
                 remote.activate(old,True)
+                check.assert_called_once_with('https://web.example.org', 'https://rtc.example.org/')
                 remote.activate(new,True)
                 self.assertEqual(remote.CURRENT.resolve(),new)
                 self.assertEqual(remote.PREVIOUS.resolve(),old)

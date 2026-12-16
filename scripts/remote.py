@@ -20,12 +20,21 @@ CURRENT = BASE / 'current'
 PREVIOUS = BASE / 'previous'
 
 
+def configuration():
+    return dict(line.split('=', 1) for line in ENV.read_text().splitlines()
+                if '=' in line and not line.startswith('#'))
+
+
 def provision(web, rtc):
     for domain in (web, rtc):
         if not re.fullmatch(r'([a-zA-Z0-9][a-zA-Z0-9-]*\.)+[a-zA-Z]{2,63}', domain):
             raise ValueError('Invalid public domain')
     if web.lower() == rtc.lower():
         raise ValueError('Use separate station and RTC domains')
+    if ENV.exists():
+        settings = configuration()
+        if (settings.get('WEB_DOMAIN'), settings.get('RTC_DOMAIN')) != (web, rtc):
+            raise ValueError(f'Domains differ from {ENV}. Check the existing configuration.')
     sp.run(['docker', 'compose', 'version'], check=True)
     sp.run(['docker', 'info', '--format', '{{.ServerVersion}}'], check=True)
     SHARED.mkdir(exist_ok=True)
@@ -70,9 +79,25 @@ def link(name, target):
     temp.replace(name)
 
 
+def wait_ready(url, rtc):
+    for _ in range(45):
+        try:
+            with urllib.request.urlopen(url + '/healthz', timeout=4) as response:
+                if response.status != 204:
+                    raise OSError('Unexpected station health response')
+            with urllib.request.urlopen(rtc, timeout=4) as response:
+                if response.status != 200 or response.read(32).strip() != b'OK':
+                    raise OSError('Unexpected LiveKit health response')
+            return
+        except OSError as exc:
+            error = exc
+            time.sleep(2)
+    raise RuntimeError(f'Check HTTPS endpoints {url}/healthz and {rtc}') from error
+
+
 def activate(release, build):
-    settings = dict(line.split('=', 1) for line in ENV.read_text().splitlines()
-                    if '=' in line and not line.startswith('#'))
+    settings = configuration()
+    rtc = 'https://' + settings['RTC_DOMAIN'] + '/'
     url = 'https://' + settings['WEB_DOMAIN']
     scale = 'render=0' if settings.get('RENDER_SIGNAL_URL') else 'render=1'
     previous = CURRENT.resolve(strict=True) if CURRENT.exists() else None
@@ -84,16 +109,7 @@ def activate(release, build):
     args = ('up', '-d', '--wait', '--no-build', '--scale', scale)
     try:
         compose(release, *args)
-        for attempt in range(45):
-            try:
-                with urllib.request.urlopen(url + '/healthz', timeout=4) as response:
-                    if response.status == 204:
-                        break
-            except OSError:
-                pass
-            time.sleep(2)
-        else:
-            raise RuntimeError('Public HTTPS health check failed')
+        wait_ready(url, rtc)
     except Exception:
         if previous:
             compose(previous, *args)
@@ -114,6 +130,10 @@ def main(action, *args):
     if not ENV.exists():
         raise RuntimeError('Run make provision first')
     if action in ('status', 'logs'):
+        if not CURRENT.exists():
+            # A failed first installation has no current symlink yet.
+            command = ['ps', '-a'] if action == 'status' else ['logs', '--tail', '100']
+            return sp.run(['docker', 'compose', '-p', 'podcaster', *command], check=True)
         compose(CURRENT.resolve(strict=True), *(['ps'] if action == 'status' else ['logs', '--tail', '100']))
     elif action == 'deploy':
         commit, upload = args
