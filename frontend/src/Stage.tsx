@@ -1,3 +1,4 @@
+import { Action } from './signaliki/controls';
 import { t } from './language';
 import { useEffect, useRef, useState } from 'react';
 import { names } from './api';
@@ -78,7 +79,8 @@ export function Tile({
         )}
       </span>
       {blocked && (
-        <button
+        <Action
+          variant="secondary"
           className="play"
           onClick={() =>
             video.current
@@ -88,7 +90,7 @@ export function Tile({
           }
         >
           {t('Воспроизвести', 'Play')}
-        </button>
+        </Action>
       )}
     </div>
   );

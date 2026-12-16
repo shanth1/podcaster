@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useRoute } from './useRoute';
 import { t, useLanguage, changeLanguage } from '../shared/i18n';
-import { Surface, useMediaQuery } from '../../signaliki/surface';
-import { Action, ActionLink, Segments } from '../../signaliki/controls';
+import { Surface, Toolbar, useMediaQuery } from '../../signaliki/surface';
+import { ActionLink } from '../../signaliki/controls';
 import { Starfield } from '../../signaliki/graphics';
 import { projectNames, type Project } from '../entities/module';
 import { useBroadcast } from '../entities/broadcast';
@@ -43,9 +43,8 @@ export function Preview() {
     studio: <Studio model={model} motion={motion} theme={theme} />,
     arcade: <Lounge />,
   };
-  const lang = english ? 'en' : 'ru';
   return (
-    <Surface className="preview" theme={theme} motion={motion}>
+    <Surface className="sl-shell preview" theme={theme} motion={motion}>
       <Starfield dense={!route} />
       <header>
         {route ? (
@@ -53,40 +52,23 @@ export function Preview() {
             ← {t('Модули', 'Modules')}
           </ActionLink>
         ) : (
-          <strong className="word">{t('сигналики', 'signaliki')}</strong>
+          <strong className="sl-word">{t('сигналики', 'signaliki')}</strong>
         )}
-        <span className="sl-meta demo">{t('макет', 'demo')}</span>
-        <nav>
-          <Action
-            variant="quiet"
-            aria-label={motionLabel}
-            title={motionLabel}
-            disabled={reduced}
-            onClick={() => setPaused(!paused)}
-          >
-            {motion ? 'Ⅱ' : '▷'}
-          </Action>
-          <Action
-            variant="quiet"
-            aria-label={themeLabel}
-            title={themeLabel}
-            onClick={() => setDark(!dark)}
-          >
-            {dark ? '☼' : '◐'}
-          </Action>
-          <Segments
-            compact
-            label={t('Язык', 'Language')}
-            value={lang}
-            options={[
-              { value: 'ru', label: 'RU', lang: 'ru' },
-              { value: 'en', label: 'EN', lang: 'en' },
-            ]}
-            onChange={(v) => {
-              if (v !== lang) changeLanguage();
-            }}
-          />
-        </nav>
+        <span className="sl-meta sl-tag">{t('макет', 'demo')}</span>
+        <Toolbar
+          english={english}
+          changeLanguage={changeLanguage}
+          dark={dark}
+          toggleTheme={() => setDark(!dark)}
+          motion={motion}
+          reduced={reduced}
+          toggleMotion={() => setPaused(!paused)}
+          labels={{
+            language: t('Язык', 'Language'),
+            theme: themeLabel,
+            motion: motionLabel,
+          }}
+        />
       </header>
       {route === 'components' ? (
         <Catalog theme={theme} motion={motion} />

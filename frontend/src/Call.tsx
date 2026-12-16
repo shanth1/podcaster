@@ -1,0 +1,271 @@
+import { useState } from 'react';
+import { host, role, post, type Config } from './api';
+import { t } from './language';
+import { Action, DigitField, Segments } from './signaliki/controls';
+import { Indicator } from './signaliki/indicators';
+import { SignalField, type Display } from './signaliki/graphics';
+import type { useStation } from './useStation';
+import { useCall } from './useCall';
+import { Tile } from './Stage';
+import { DevicePanel } from './DevicePanel';
+import { Sharing } from './Sharing';
+import { Desk, RecordingStatus } from './Desk';
+import { Chat } from './Chat';
+import { Program } from './Program';
+
+type Props = {
+  station: ReturnType<typeof useStation>;
+  config: Config;
+  display: Display;
+};
+
+export default function Call({ station, config, display }: Props) {
+  const { run, desk, allowed, offline, busy, execute, configure, setError } =
+    station;
+  const call = useCall(desk?.call, setError, !config.access);
+  const [muted, setMuted] = useState(false);
+  const live = run?.phase === 'live';
+  const active = live || run?.phase === 'starting';
+  const blocked = busy || offline || !run || !desk || run.phase === 'stopping';
+  const [view, setView] = useState('call');
+  const scene = config.scenes.find((s) => s.id === desk?.mix.scene);
+  const callStatus = (
+    <Indicator
+      state={call.joined ? 'active' : 'idle'}
+      label={
+        call.joined
+          ? t('В звонке', 'Connected')
+          : call.local
+            ? t('Предпросмотр', 'Preview')
+            : t('Устройства выключены', 'Devices off')
+      }
+    />
+  );
+  async function join() {
+    await call.join();
+    if (!host) await configure();
+  }
+  async function start() {
+    if (!call.joined) await join();
+    await post('/api/studio/start');
+  }
+  async function closeCall() {
+    await post('/api/studio/close');
+    call.leave();
+  }
+  return (
+    <>
+      {host && (
+        <div className="mobile-desk">
+          <Segments
+            label={t('Управление', 'Controls')}
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'call', label: t('Связь', 'Call') },
+              { value: 'mixer', label: t('Микшер', 'Mixer') },
+            ]}
+          />
+          {view === 'call' && !offline && desk && (
+            <div className="sl-meta strip">
+              {scene && (
+                <span>
+                  {t('Сцена', 'Scene')} / {t(scene.name, scene.en)}
+                </span>
+              )}
+              <RecordingStatus state={desk.record} />
+            </div>
+          )}
+          {view === 'mixer' && (
+            <div className="sl-meta strip">
+              {callStatus}
+              {call.local && (
+                <span>
+                  {call.camera
+                    ? t('Камера вкл.', 'Camera on')
+                    : t('Камера выкл.', 'Camera off')}{' '}
+                  ·{' '}
+                  {call.local.getAudioTracks().length && call.mic
+                    ? t('Микрофон вкл.', 'Mic on')
+                    : t('Микрофон выкл.', 'Mic off')}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      <div className="workspace" data-view={host ? view : undefined}>
+        <section className="stack call">
+          <div className="strip">
+            <h2>
+              {host ? t('Связь', 'Call') : t('Звонок с ведущим', 'Studio call')}
+            </h2>
+            {callStatus}
+          </div>
+          <div className="screen">
+            {call.sources.length ? (
+              call.sources.map((s) => (
+                <Tile
+                  key={s.id}
+                  source={s}
+                  local={s.id === role}
+                  muted={muted}
+                />
+              ))
+            ) : (
+              <SignalField
+                {...display}
+                shape={host ? 'wave' : 'ring'}
+                level={host ? 0.65 : call.hasLink ? 1 : call.pin.length / 8}
+              />
+            )}
+          </div>
+          {!host &&
+            !call.joined &&
+            (call.hasLink ? (
+              <p>
+                {t(
+                  'Приглашение из ссылки проверим при входе.',
+                  'Your invitation will be checked when you join.'
+                )}
+              </p>
+            ) : (
+              <DigitField
+                label={t('Код гостя', 'Guest code')}
+                length={8}
+                placeholder="00000000"
+                autoComplete="one-time-code"
+                value={call.pin}
+                onChange={call.setPin}
+                hint={t(
+                  'Восемь цифр из приглашения ведущего',
+                  'Eight digits from the host’s invitation'
+                )}
+              />
+            ))}
+          <div className="controls">
+            {!call.local ? (
+              <>
+                <Action
+                  disabled={busy}
+                  onClick={() => execute(() => call.acquire('both'))}
+                >
+                  {t('Включить камеру и звук', 'Enable camera and audio')}
+                </Action>
+                <Action
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => execute(() => call.acquire('audio'))}
+                >
+                  {t('Только звук', 'Audio only')}
+                </Action>
+                <Action
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => execute(() => call.acquire('video'))}
+                >
+                  {t('Только камера', 'Camera only')}
+                </Action>
+              </>
+            ) : (
+              <>
+                {!call.joined && (
+                  <Action disabled={busy} onClick={() => execute(join)}>
+                    {t('Войти в звонок', 'Join call')}
+                  </Action>
+                )}
+                <Action
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => execute(call.toggleMic)}
+                >
+                  {call.local.getAudioTracks().length && call.mic
+                    ? t('Выключить микрофон', 'Mute microphone')
+                    : t('Включить микрофон', 'Unmute microphone')}
+                </Action>
+                <Action
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => execute(call.toggleCamera)}
+                >
+                  {call.camera
+                    ? t('Выключить камеру', 'Disable camera')
+                    : t('Включить камеру', 'Enable camera')}
+                </Action>
+                {call.sources.some((s) => s.id !== role) && (
+                  <Action variant="secondary" onClick={() => setMuted(!muted)}>
+                    {muted
+                      ? t('Слышать собеседника', 'Unmute partner')
+                      : t('Заглушить у себя', 'Mute partner locally')}
+                  </Action>
+                )}
+                <Action variant="quiet" disabled={busy} onClick={call.leave}>
+                  {call.joined
+                    ? t('Выйти из звонка', 'Leave call')
+                    : t('Отключить устройства', 'Release devices')}
+                </Action>
+              </>
+            )}
+          </div>
+          <p>
+            {!call.joined
+              ? t(
+                  'До входа в звонок предпросмотр виден только вам.',
+                  'Your preview is private until you join.'
+                )
+              : offline || !run
+                ? t('Проверяем состояние эфира.', 'Checking broadcast status.')
+                : active || run.phase === 'stopping'
+                  ? t(
+                      'Звонок выходит в эфир. Выход из звонка отключает только ваши устройства.',
+                      'The call is on air. Leaving disconnects your devices only.'
+                    )
+                  : t(
+                      'Звонок слышат только участники. Ведущий запускает эфир отдельно.',
+                      'Only participants hear the call until the host goes live.'
+                    )}
+          </p>
+          <DevicePanel
+            stream={call.local}
+            selection={call.selection}
+            busy={busy}
+            change={(kind, id) => execute(() => call.change(kind, id))}
+          />
+          {host && (
+            <Sharing
+              busy={blocked}
+              execute={execute}
+              close={closeCall}
+              joined={call.joined}
+              active={active}
+            />
+          )}
+          {live && run.runId && (
+            <>
+              <h2>
+                {t('Выход в эфир · без звука', 'Program monitor · muted')}
+              </h2>
+              <div className="screen">
+                <Program key={run.runId} run={run.runId} />
+              </div>
+            </>
+          )}
+        </section>
+        {(host || (__CHAT__ && allowed)) && (
+          <div className="stack">
+            {host && (
+              <Desk
+                config={config}
+                station={station}
+                blocked={blocked}
+                canStart={!!call.local}
+                start={start}
+              />
+            )}
+            {__CHAT__ && allowed && <Chat joined={call.joined} />}
+          </div>
+        )}
+      </div>
+    </>
+  );
+}

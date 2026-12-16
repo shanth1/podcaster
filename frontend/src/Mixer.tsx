@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { names, type Desk, type Config, type Mix } from './api';
 import { t } from './language';
+import { Action, RangeControl } from './signaliki/controls';
+import { Gauge } from './signaliki/instruments';
 
 function Channel({
   name,
@@ -15,33 +17,28 @@ function Channel({
 }) {
   const [draft, setDraft] = useState<number>();
   const [restore, setRestore] = useState(100);
-  const label = t('Громкость', 'Level') + ' · ' + name;
   const commit = () => {
-    if (draft !== undefined) {
-      change(draft);
-      setDraft(undefined);
-    }
+    if (!busy && draft !== undefined && draft !== value) change(draft);
+    setDraft(undefined);
   };
   return (
     <div className="channel">
-      <label>
-        {name}
-        <input
-          type="range"
-          aria-label={label}
-          min={0}
-          max={200}
-          step={5}
-          value={draft ?? value}
-          disabled={busy}
-          onChange={(e) => setDraft(Number(e.target.value))}
-          onPointerUp={commit}
-          onKeyUp={commit}
-          onBlur={commit}
-        />
-      </label>
-      <output>{draft ?? value}%</output>
-      <button
+      <Gauge label={name} value={draft ?? value} max={200} />
+      <RangeControl
+        label={t('Громкость', 'Level') + ' · ' + name}
+        max={200}
+        step={5}
+        value={draft ?? value}
+        disabled={busy}
+        format={(v) => v + '%'}
+        onChange={setDraft}
+        onPointerUp={commit}
+        onPointerCancel={() => setDraft(undefined)}
+        onKeyUp={commit}
+        onBlur={commit}
+      />
+      <Action
+        variant="secondary"
         disabled={busy}
         aria-label={
           (value ? t('Отключить', 'Mute') : t('Вернуть', 'Unmute')) +
@@ -53,30 +50,36 @@ function Channel({
           change(value ? 0 : restore);
         }}
       >
-        {value ? t('Убрать звук', 'Mute') : t('Вернуть звук', 'Unmute')}
-      </button>
+        {value
+          ? t('Убрать из микса', 'Mute in mix')
+          : t('Вернуть в микс', 'Restore in mix')}
+      </Action>
     </div>
   );
 }
+
 export function Mixer({
   config,
   desk,
   update,
   busy,
   live,
+  offline,
 }: {
   config: Config;
   desk: Desk;
   update: (mix: Mix) => void;
   busy: boolean;
   live: boolean;
+  offline: boolean;
 }) {
   const m = desk.mix;
+  const applied = m.applied === m.revision;
   return (
-    <div className="mixer">
+    <div className="mixer stack">
       <div className="selector">
         <label>
-          {t('Сцена', 'Scene')}{' '}
+          {t('Сцена', 'Scene')}
           <select
             value={m.scene}
             disabled={busy}
@@ -90,27 +93,38 @@ export function Mixer({
           </select>
         </label>
         <small
+          className="sl-meta"
           aria-live="polite"
-          data-mix={m.applied === m.revision ? 'applied' : 'pending'}
+          data-mix={offline ? 'unknown' : applied ? 'applied' : 'pending'}
         >
-          {live
-            ? m.fallback
-              ? t('Резервная сетка', 'Grid fallback')
-              : m.applied === m.revision
-                ? t('Применено', 'Applied')
-                : t('Применяем…', 'Applying…')
-            : t('Настройки эфира', 'Program settings')}
+          {offline
+            ? t('Данные устарели', 'Out of date')
+            : !live
+              ? t('Настройки эфира', 'Program settings')
+              : !applied
+                ? t('Применяем…', 'Applying…')
+                : m.fallback
+                  ? t('Резервная сетка', 'Grid fallback')
+                  : t('Применено', 'Applied')}
         </small>
       </div>
-      {(['host', 'guest'] as const).map((k) => (
-        <Channel
-          key={k}
-          name={names[k]}
-          value={m[k]}
-          change={(v) => update({ ...m, [k]: v })}
-          busy={busy}
-        />
-      ))}
+      <div className="channels">
+        {(['host', 'guest'] as const).map((k) => (
+          <Channel
+            key={k}
+            name={names[k]}
+            value={m[k]}
+            change={(v) => update({ ...m, [k]: v })}
+            busy={busy}
+          />
+        ))}
+      </div>
+      <p>
+        {t(
+          'Усиление в эфире и записи. На звук в звонке не влияет.',
+          'Gain for the broadcast and recording. Call audio stays unchanged.'
+        )}
+      </p>
     </div>
   );
 }

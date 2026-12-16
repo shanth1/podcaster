@@ -1,3 +1,4 @@
+import { Action } from './signaliki/controls';
 import { inputName, useInputs, type Input, type Selection } from './devices';
 import { t } from './language';
 
@@ -63,9 +64,9 @@ export function DevicePanel({ stream, selection, busy, change }: Props) {
           </div>
         );
       })}
-      <button type="button" className="plain" onClick={refresh}>
+      <Action type="button" variant="quiet" onClick={refresh}>
         {t('Обновить список', 'Refresh devices')}
-      </button>
+      </Action>
       {insecure || !navigator.mediaDevices?.getUserMedia ? (
         <p role="alert">
           {t(

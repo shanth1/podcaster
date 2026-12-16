@@ -1,13 +1,10 @@
-import { StationModule, Dock, type Layout } from '../../../signaliki/station';
-import { useMediaQuery } from '../../../signaliki/surface';
-import {
-  modules,
-  projectNames,
-  ModuleArt,
-  type Module,
-} from '../../entities/module';
+import { StationModule, Dock, type Layout } from './StationModule';
+import { useMediaQuery } from '../surface';
+import { modules, type Module } from './model';
+import { ModuleArt } from './ModuleArt';
+import './home.css';
 import { Truss } from './Structure';
-import type { IndicatorState } from '../../../signaliki/indicators';
+import type { IndicatorState } from '../indicators';
 import './station.css';
 
 const desktop: Layout<Module> = {
@@ -34,6 +31,7 @@ const phone: Layout<Module> = {
 };
 
 type Props = {
+  names: Record<Module, string>;
   selected: Module;
   select: (id: Module) => void;
   list: boolean;
@@ -48,10 +46,9 @@ type Props = {
     }
   >;
 };
-export function Station({ selected, select, list, data }: Props) {
+export function Station({ names, selected, select, list, data }: Props) {
   const wide = useMediaQuery('(min-width:720px)');
   const { width, height, hub, slots } = wide ? desktop : phone;
-  const names = projectNames();
   const controls = modules.map((id) => (
     <StationModule
       key={id}

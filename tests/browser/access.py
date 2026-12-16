@@ -34,6 +34,7 @@ with sync_playwright() as p:
     host.get_by_role("button",name="Отозвать доступ").click()
     expect(viewer.get_by_placeholder("Ключ просмотра")).to_be_visible(timeout=8000)
     host.get_by_role("button",name="Скрыть").click()
+    host.get_by_role("button", name="Микшер", exact=True).click()
     host.locator(".archive summary").click()
     expect(host.locator(".archive article").first).to_be_visible()
     host.screenshot(path="tmp/station/archive-mobile.png",full_page=True)

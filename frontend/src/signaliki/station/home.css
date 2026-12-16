@@ -18,10 +18,6 @@
   font-weight: 550;
   letter-spacing: -0.03em;
 }
-.preview .map-bar .catalog-link {
-  margin-left: auto;
-  color: var(--muted);
-}
 .readout {
   position: relative;
   background: var(--bg);

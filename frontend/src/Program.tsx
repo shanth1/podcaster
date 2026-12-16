@@ -1,3 +1,4 @@
+import { Action } from './signaliki/controls';
 import { useEffect, useRef, useState } from 'react';
 import { viewer, post } from './api';
 import { t } from './language';
@@ -5,9 +6,9 @@ import { t } from './language';
 export function Program({ run }: { run: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   const [muted, setMuted] = useState(true);
-  const [status, setStatus] = useState<'loading' | 'playing' | 'error'>(
-    'loading'
-  );
+  const [status, setStatus] = useState<
+    'loading' | 'playing' | 'blocked' | 'error'
+  >('loading');
   const [attempt, retry] = useState(0);
   useEffect(() => {
     const el = ref.current!;
@@ -46,7 +47,12 @@ export function Program({ run }: { run: string }) {
       update();
     };
     el.oncanplay = () => {
-      if (el.paused && active) void el.play().catch(() => setStatus('error'));
+      if (el.paused && active)
+        void el.play().catch((error) => {
+          if (!active) return;
+          clearTimeout(timeout);
+          setStatus(error.name === 'NotAllowedError' ? 'blocked' : 'error');
+        });
     };
     el.onpause = leave;
     el.onerror = () => setStatus('error');
@@ -107,8 +113,19 @@ export function Program({ run }: { run: string }) {
       {status === 'loading' && (
         <div className="notice">{t('Загрузка эфира…', 'Loading stream…')}</div>
       )}
+      {status === 'blocked' && (
+        <Action
+          className="notice"
+          onClick={() =>
+            void ref.current?.play().catch(() => setStatus('error'))
+          }
+        >
+          {t('Воспроизвести', 'Play')}
+        </Action>
+      )}
       {status === 'error' && (
-        <button
+        <Action
+          variant="secondary"
           className="notice"
           onClick={() => {
             setStatus('loading');
@@ -116,26 +133,28 @@ export function Program({ run }: { run: string }) {
           }}
         >
           {t('Переподключиться', 'Reconnect')}
-        </button>
+        </Action>
       )}
       {viewer && (
         <div className="playerButtons">
-          <button
+          <Action
+            variant="secondary"
             onClick={() => {
               setMuted(!muted);
               void ref.current?.play().catch(() => setStatus('error'));
             }}
           >
             {muted ? t('Включить звук', 'Unmute') : t('Выключить звук', 'Mute')}
-          </button>
-          <button
+          </Action>
+          <Action
+            variant="secondary"
             aria-label={t('На весь экран', 'Fullscreen')}
             onClick={() => {
               void ref.current?.requestFullscreen?.();
             }}
           >
             ⛶
-          </button>
+          </Action>
         </div>
       )}
     </div>

@@ -1,0 +1,33 @@
+body {
+  margin: 0;
+}
+.sl-shell [role='alert'] {
+  color: var(--error);
+}
+.unavailable {
+  text-align: right;
+  padding-bottom: 10px;
+}
+@media (max-width: 719px) {
+  .map-view .assembly {
+    width: min(100%, clamp(260px, calc(64svh - 194px), 470px));
+  }
+  .unavailable {
+    text-align: center;
+  }
+}
+
+.sl-shell {
+  --accent: var(--site-accent);
+}
+.sl-shell [data-signal='station'] {
+  --accent: var(--aqua);
+}
+@media (max-height: 700px) and (max-width: 719px) {
+  .map-view .readout p {
+    min-height: 1lh;
+  }
+  .unavailable {
+    padding-bottom: 6px;
+  }
+}

@@ -1,7 +1,7 @@
 import { t } from '../../shared/i18n';
 
-export const modules = ['station', 'radio', 'studio', 'arcade'] as const;
-export type Module = (typeof modules)[number];
+import type { Module } from '../../../signaliki/station';
+export { modules, type Module } from '../../../signaliki/station';
 export type Project = Module | 'podcasts';
 
 export function projectNames() {

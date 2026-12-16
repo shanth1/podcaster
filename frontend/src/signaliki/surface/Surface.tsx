@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import '../theme.css';
+import './shell.css';
 
 export function Surface({
   theme,

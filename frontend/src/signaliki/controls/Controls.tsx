@@ -66,7 +66,10 @@ export function Segments<T extends string | number>({
   );
 }
 
-type RangeProps = {
+type RangeProps = Pick<
+  ComponentPropsWithoutRef<'input'>,
+  'onPointerUp' | 'onKeyUp' | 'onBlur' | 'onPointerCancel'
+> & {
   label: string;
   value: number;
   min?: number;
@@ -85,6 +88,7 @@ export function RangeControl({
   disabled,
   onChange,
   format = String,
+  ...events
 }: RangeProps) {
   const id = useId();
   return (
@@ -93,6 +97,7 @@ export function RangeControl({
       <span>{format(value)}</span>
       <input
         id={id}
+        {...events}
         type="range"
         min={min}
         max={max}
@@ -111,6 +116,8 @@ export function DigitField({
   onChange,
   label,
   length,
+  placeholder,
+  autoComplete = 'off',
   error,
   hint,
 }: {
@@ -118,6 +125,8 @@ export function DigitField({
   onChange: (digits: string) => void;
   label: string;
   length: number;
+  placeholder?: string;
+  autoComplete?: string;
   error?: string;
   hint?: string;
 }) {
@@ -128,9 +137,9 @@ export function DigitField({
       <input
         id={id}
         value={value}
-        autoComplete="off"
+        autoComplete={autoComplete}
         inputMode="numeric"
-        placeholder={'·'.repeat(length)}
+        placeholder={placeholder ?? '·'.repeat(length)}
         aria-invalid={!!error}
         aria-describedby={id + '-hint'}
         onChange={(event) =>
@@ -138,7 +147,7 @@ export function DigitField({
         }
       />
       <div id={id + '-hint'} className="sl-hint">
-        <span role="alert">{error}</span> {hint}
+        {error && <span role="alert">{error}</span>} {hint}
       </div>
     </div>
   );

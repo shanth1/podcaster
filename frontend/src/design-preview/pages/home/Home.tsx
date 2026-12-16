@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import { t } from '../../shared/i18n';
-import { Station } from '../../widgets/station';
+import { Station } from '../../../signaliki/station';
 import { projectNames, type Module } from '../../entities/module';
 import type { Status } from '../../entities/broadcast';
 import { Action, ActionLink } from '../../../signaliki/controls';
 import { Indicator, SegmentMeter } from '../../../signaliki/indicators';
-import './home.css';
 
 function directory({ mix, record }: Status, voted: boolean) {
   const active = mix.filter((v) => v > 0).length;
@@ -100,7 +99,13 @@ export function Home({
           {list ? t('⊹ Станция', '⊹ Station') : t('☰ Список', '☰ List')}
         </Action>
       </div>
-      <Station selected={selected} select={select} data={data} list={list} />
+      <Station
+        names={names}
+        selected={selected}
+        select={select}
+        data={data}
+        list={list}
+      />
       <div className="readout" id="selection" data-signal={selected}>
         <div aria-live="polite" aria-atomic="true">
           <h2>{names[selected]}</h2>

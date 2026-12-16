@@ -1,3 +1,4 @@
+import { Action } from './signaliki/controls';
 import { useEffect, useRef, useState } from 'react';
 import { post, request } from './api';
 import { t } from './language';
@@ -140,26 +141,28 @@ export function Archive({ state }: { state?: string }) {
               </p>
               <div className="links">
                 {item.seconds > 0 && (
-                  <button
+                  <Action
+                    variant="secondary"
                     onClick={() => setPlay(play === item.id ? '' : item.id)}
                   >
                     {play === item.id
                       ? t('Закрыть', 'Close')
                       : t('Смотреть', 'Watch')}
-                  </button>
+                  </Action>
                 )}
                 <a href={path + '/' + item.id + '/file.ts?download'} download>
                   {t('Скачать', 'Download')}
                 </a>
-                <button className="plain" onClick={() => edit(item, false)}>
+                <Action variant="quiet" onClick={() => edit(item, false)}>
                   {t('Переименовать', 'Rename')}
-                </button>
-                <button
-                  className="plain remove"
+                </Action>
+                <Action
+                  className="remove"
+                  variant="quiet"
                   onClick={() => edit(item, true)}
                 >
                   {t('Удалить', 'Delete')}
-                </button>
+                </Action>
               </div>
               {play === item.id && <Playback id={item.id} />}
             </article>

@@ -28,10 +28,10 @@ export function Receiver({ ready, reset }: { ready: boolean; reset: () => void }
 
 | Группа | Компоненты | Контракт |
 | --- | --- | --- |
-| [surface](surface/index.ts) | Surface, useMediaQuery | Тема и разрешение движения приходят от приложения. Область `.sl` ограничивает стили. Акцент задаёт CSS-переменная `--accent` |
+| [surface](surface/index.ts) | Surface, Toolbar, useMediaQuery | Тема и разрешение движения приходят от приложения. Область `.sl` ограничивает стили. Акцент задаёт CSS-переменная `--accent` |
 | [controls](controls/index.ts) | Action, ActionLink, Segments, RangeControl, DigitField | Команда и переход используют нативные элементы. Переключатель получает значение и варианты. Диапазон возвращает число. Поле цифр сохраняет ведущие нули |
 | [indicators](indicators/index.ts) | Indicator, SegmentMeter | Состояние и переводимая подпись, числовое значение от нуля до положительного максимума. Не вкладывайте интерактивные элементы в индикатор |
-| [station](station/index.ts) | StationModule, Dock, Layout | Управляемая кнопка, графический слот, место для показаний и стык. Геометрию определяет владелец схемы. [Пример](../../../design/apps/home.md) |
+| [station](station/index.ts) | Station, ModuleArt, StationModule, Dock, Layout | Схема на четыре отсека и список используют одни и те же имена, показания и выбранный отсек. Приложение задаёт их через names, data и selected. Для своей схемы доступны кнопка, рисунок и стык. Геометрию определяет владелец схемы. [Пример](../../../design/apps/home.md) |
 | [graphics](graphics/index.ts) | SignalField, Starfield | Поле принимает форму, уровень от 0 до 1, тему и флаг движения. Родитель определяет размер. Фон декоративный, не перехватывает ввод |
 | [instruments](instruments/index.ts) | Gauge, Cassette | Шкала принимает короткую подпись, значение, положительный максимум и единицу. Кассета показывает долю ленты от 0 до 1 и флаг вращения. Таймер и звук принадлежат плееру |
 

@@ -1,0 +1,100 @@
+.sl-shell [data-signal='radio'] {
+  --accent: var(--amber);
+}
+.sl-shell [data-signal='studio'] {
+  --accent: var(--blue);
+}
+.sl-shell [data-signal='podcasts'] {
+  --accent: var(--pink);
+}
+.sl-shell [data-signal='arcade'] {
+  --accent: var(--lime);
+}
+.sl-shell {
+  min-height: 100svh;
+  padding-inline: var(--gap);
+  display: flex;
+  flex-direction: column;
+}
+.sl-shell :is(h1, h2, p) {
+  margin: 0;
+}
+.sl-shell header,
+.sl-shell header nav {
+  display: flex;
+  align-items: center;
+}
+.sl-shell header,
+.sl-shell main {
+  width: min(100%, 1280px);
+  margin-inline: auto;
+}
+.sl-shell header {
+  padding: 8px 0;
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.sl-shell .sl-word {
+  font-size: clamp(20px, 4vw, 30px);
+  letter-spacing: -0.065em;
+  font-weight: 750;
+}
+.sl-shell header nav {
+  margin-left: auto;
+  gap: 2px;
+}
+.sl-shell header nav > .sl-quiet {
+  font: 22px system-ui;
+}
+.sl-shell p {
+  color: var(--muted);
+  font-size: 14px;
+}
+@media (min-width: 720px) {
+  .sl-shell header {
+    padding-block: 14px;
+  }
+}
+@media (max-width: 359px) {
+  .sl-shell header {
+    gap: 6px;
+  }
+  .sl-shell .sl-word {
+    font-size: 18px;
+  }
+}
+@media (max-width: 480px) {
+  .sl-shell header {
+    gap: 0;
+    flex-wrap: wrap;
+  }
+  .sl-shell header nav {
+    gap: 0;
+  }
+  .sl-shell header .sl-tag {
+    display: none;
+  }
+}
+
+@media (max-height: 700px) {
+  .sl-shell header {
+    padding-block: 2px;
+  }
+}
+.sl-shell .recording {
+  --signal-ink: var(--error);
+}
+.sl-shell .recording .sl-indicator {
+  color: var(--error);
+}
+.sl-shell .recording .sl-indicator b {
+  animation: none;
+}
+.sl-shell .sl-sky {
+  mask-image: linear-gradient(
+    transparent,
+    black 15%,
+    black 78%,
+    transparent 99%
+  );
+}

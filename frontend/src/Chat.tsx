@@ -1,3 +1,4 @@
+import { Action } from './signaliki/controls';
 import { t } from './language';
 import { useState, useRef, useEffect } from 'react';
 import { role, names, base, listen, post } from './api';
@@ -75,13 +76,14 @@ export function Chat({ joined }: { joined: boolean }) {
           maxLength={400}
           readOnly={busy}
         />
-        <button
-          className="primary"
+        <Action
+          variant="primary"
+          type="submit"
           disabled={!text.trim() || busy}
           aria-label={t('Отправить', 'Send')}
         >
           ↑
-        </button>
+        </Action>
       </form>
     </aside>
   );

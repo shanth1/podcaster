@@ -1,0 +1,170 @@
+"""Review the built UI in Chromium with local responses and no media server."""
+import json
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+
+dist = Path("frontend/dist")
+site = json.loads((dist / "site.json").read_text())
+out = Path("tmp/station") / site["room"]
+url = "http://localhost"
+
+
+def review(browser, width, height):
+    context = browser.new_context(
+        viewport={"width": width, "height": height},
+        color_scheme="light" if width == 320 else "dark",
+        reduced_motion="reduce" if width == 320 else "no-preference",
+    )
+    context.set_default_timeout(5000)
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    requests = []
+    config = dict(room=site["room"], access=True, authorized=False,
+                  scenes=[dict(id="grid", name="Дуэт", en="Grid"),
+                          dict(id="cube", name="Орбита", en="Orbit")])
+    mix = dict(scene="grid", revision=1, applied=1, host=100, guest=95)
+    desk = dict(mix=mix, viewers=0, record="", call="1")
+    offline = False
+    stale = None
+
+    def serve(route):
+        path = urlsplit(route.request.url).path
+        requests.append(path)
+        if path in ["/", "/guest", "/watch", "/studio"]:
+            return route.fulfill(path=dist / "index.html")
+        if path.startswith("/assets/"):
+            return route.fulfill(path=dist / path[1:])
+        if path == "/api/config":
+            return route.fulfill(json=config)
+        if path == "/api/desk":
+            if offline:
+                return route.abort()
+            if stale and route.request.frame.page == page:
+                return route.fulfill(json=stale)
+            return route.fulfill(json=desk)
+        if path.endswith("/broadcast"):
+            return route.fulfill(json=dict(phase="idle"))
+        if path.endswith("/messages") and site["chat"]:
+            return route.fulfill(json=[])
+        if path == "/api/studio/mix" and config["authorized"]:
+            if route.request.post_data_json["revision"] != mix["revision"]:
+                return route.fulfill(status=409, json={"error": "invalid_mix"})
+            mix.update(route.request.post_data_json)
+            mix["revision"] += 1
+            return route.fulfill(json=desk)
+        errors.append(path)
+        route.abort()
+
+    context.route("**/*", serve)
+    context.add_init_script("""delete window.EventSource;
+        window.captures = 0;
+        navigator.mediaDevices.getUserMedia = () => {
+            window.captures++;
+            throw Error('Unexpected capture');
+        };""")
+
+    def capture(name):
+        assert page.evaluate("window.captures === 0")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (name, width)
+        page.screenshot(path=out / f"{name}-{width}.png", full_page=True)
+
+    def button(name):
+        return page.get_by_role("button", name=name, exact=True)
+
+    def enter(slot, path):
+        page.locator(f".sl-module[data-signal={slot}]").press("Enter")
+        link = page.locator(".readout a")
+        expect(link).to_have_attribute("href", path)
+        link.press("Enter")
+        page.wait_for_url(url + path)
+
+    page.goto(url)
+    expect(page.locator(".sl-module")).to_have_count(4)
+    expect(page.locator(".sl-module[data-signal=station]")).to_contain_text("В ожидании")
+    assert "/api/desk" not in requests
+    capture("home")
+    if width == 320:
+        expect(page.locator("nav button").first).to_be_disabled()
+    else:
+        button("Остановить движение").click()
+    button("☰ Список").click()
+    page.locator(".sl-module[data-signal=arcade]").press("Space")
+    expect(page.locator(".readout a")).to_have_count(0)
+    expect(button("Недоступно")).to_be_disabled()
+    capture("list")
+    enter("radio", "/guest")
+    page.get_by_label("Код гостя").fill("0001 2345")
+    expect(page.get_by_label("Код гостя")).to_have_value("00012345")
+    expect(page.locator(".mixer")).to_have_count(0)
+    expect(page.locator(".sl")).to_have_attribute("data-motion", "off")
+    capture("guest")
+    page.locator("header a").click()
+    expect(page.locator(".sl-module[aria-pressed=true]")).to_have_attribute("data-signal", "radio")
+    enter("station", "/watch")
+    expect(page.locator(".screen")).to_be_visible()
+    expect(page.locator("aside")).to_have_count(int(site["chat"]))
+    capture("watch")
+    page.locator("header a").click()
+    enter("studio", "/studio")
+    expect(page.get_by_placeholder("Ключ студии")).to_be_visible()
+    capture("login")
+    config["authorized"] = True
+    page.reload()
+    if width < 900:
+        expect(button("Микшер")).to_be_visible()
+        expect(page.locator(".call canvas")).to_be_visible()
+        capture("studio-call")
+        button("Микшер").click()
+    guest = page.get_by_role("slider", name="Громкость · Гость")
+    expect(guest).to_be_enabled()
+    capture("studio")
+    guest.press("ArrowRight")
+    expect(guest).to_have_value("100")
+    expect(button("Отключить · Гость")).to_be_enabled()
+    assert mix["guest"] == 100
+    expect(page.locator(".sl-gauge").last).to_contain_text("100%")
+    button("Отключить · Гость").click()
+    expect(guest).to_have_value("0")
+    if width == 1280:
+        # Hold the first tab one revision behind while the second switches scenes.
+        stale = dict(desk, mix=mix.copy())
+        other = context.new_page()
+        other.goto(url + "/studio")
+        other.locator(".mixer select").select_option("cube")
+        expect(other.locator(".mixer select")).to_have_value("cube")
+        assert other.evaluate("window.captures === 0")
+        button("Вернуть · Гость").click()
+        expect(page.get_by_role("alert")).to_contain_text("Настройки изменились")
+        stale = None
+        expect(page.locator(".mixer select")).to_have_value("cube")
+        expect(guest).to_have_value("0")
+        other.close()
+        offline = True
+        expect(guest).to_be_disabled()
+        expect(page.locator("[data-mix]")).to_have_attribute("data-mix", "unknown")
+        offline = False
+        expect(guest).to_be_enabled()
+        button("Вернуть · Гость").click()
+        expect(guest).to_have_value("100")
+        button("Отключить · Гость").click()
+        expect(guest).to_have_value("0")
+    button("EN").click()
+    page.locator("nav button").nth(1).click()
+    capture("studio-en")
+    page.locator("header a").click()
+    expect(page.locator(".sl-module[aria-pressed=true]")).to_contain_text("Mix 1/2")
+    expect(page.locator(".sl")).to_have_attribute("data-theme", "dark" if width == 320 else "light")
+    capture("map-en")
+    assert not errors, errors
+    context.close()
+
+
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+    for size in [(1280, 844), (390, 844), (320, 640)]:
+        review(browser, *size)
+    browser.close()
+    print(site["title"], "module navigation and controls OK")

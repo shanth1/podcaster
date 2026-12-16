@@ -1,3 +1,4 @@
+import { Action } from './signaliki/controls';
 import { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { post, request } from './api';
@@ -86,15 +87,17 @@ export function Sharing({ busy, execute, close, joined, active }: Props) {
   return (
     <>
       <div className="links">
-        <button
+        <Action
+          variant="secondary"
           disabled={busy}
           onClick={() => (guest ? setPanel('guest') : execute(invite))}
         >
           {guest
             ? t('Приглашение гостя', 'Guest invitation')
             : t('Пригласить гостя', 'Invite guest')}
-        </button>
-        <button
+        </Action>
+        <Action
+          variant="secondary"
           disabled={busy}
           onClick={() =>
             execute(async () => {
@@ -104,9 +107,10 @@ export function Sharing({ busy, execute, close, joined, active }: Props) {
           }
         >
           {t('Доступ зрителей', 'Viewer access')}
-        </button>
+        </Action>
         {!active && (guest || joined) && (
-          <button
+          <Action
+            variant="secondary"
             disabled={busy}
             onClick={() =>
               execute(async () => {
@@ -117,7 +121,7 @@ export function Sharing({ busy, execute, close, joined, active }: Props) {
             }
           >
             {t('Завершить звонок', 'End call')}
-          </button>
+          </Action>
         )}
       </div>
       {panel && (
@@ -126,18 +130,23 @@ export function Sharing({ busy, execute, close, joined, active }: Props) {
             {isGuest
               ? t('Приглашение гостя', 'Guest invitation')
               : t('Доступ зрителей', 'Viewer access')}
-            <button className="plain" onClick={() => setPanel(undefined)}>
+            <Action variant="quiet" onClick={() => setPanel(undefined)}>
               {t('Скрыть', 'Hide')}
-            </button>
+            </Action>
           </h2>
           {!isGuest && access && (
             <>
               <p>
                 {access.public
-                  ? t(
-                      'Любой, у кого есть адрес, может смотреть эфир и писать в чат.',
-                      'Anyone with the URL can watch and chat.'
-                    )
+                  ? __CHAT__
+                    ? t(
+                        'Любой, у кого есть адрес, может смотреть эфир и писать в чат.',
+                        'Anyone with the URL can watch and chat.'
+                      )
+                    : t(
+                        'Любой, у кого есть адрес, может смотреть эфир.',
+                        'Anyone with the URL can watch.'
+                      )
                   : t(
                       'Просмотр по ключу или временному приглашению.',
                       'A key or an invitation is required.'
@@ -145,7 +154,8 @@ export function Sharing({ busy, execute, close, joined, active }: Props) {
               </p>
               {access.canRestrict && (
                 <div className="controls">
-                  <button
+                  <Action
+                    variant="secondary"
                     disabled={busy}
                     onClick={() =>
                       execute(() =>
@@ -156,24 +166,26 @@ export function Sharing({ busy, execute, close, joined, active }: Props) {
                     {access.public
                       ? t('Закрыть доступ', 'Make private')
                       : t('Открыть всем', 'Make public')}
-                  </button>
+                  </Action>
                   {!access.public && (
-                    <button
+                    <Action
+                      variant="secondary"
                       disabled={busy}
                       onClick={() => execute(() => viewers('invite'))}
                     >
                       {pass
                         ? t('Заменить приглашение', 'Replace invitation')
                         : t('Создать приглашение', 'Create invitation')}
-                    </button>
+                    </Action>
                   )}
                   {access.hasPass && (
-                    <button
+                    <Action
+                      variant="secondary"
                       disabled={busy}
                       onClick={() => execute(() => viewers('private'))}
                     >
                       {t('Отозвать доступ', 'Revoke access')}
-                    </button>
+                    </Action>
                   )}
                 </div>
               )}
@@ -203,11 +215,11 @@ export function Sharing({ busy, execute, close, joined, active }: Props) {
                   </>
                 )}
                 <p className="hint">{url.split('#')[0]}</p>
-                <button onClick={() => copy(url)}>
+                <Action variant="secondary" onClick={() => copy(url)}>
                   {copied === url
                     ? t('Скопировано', 'Copied')
                     : t('Скопировать ссылку', 'Copy link')}
-                </button>
+                </Action>
               </div>
             </div>
           )}
@@ -216,10 +228,15 @@ export function Sharing({ busy, execute, close, joined, active }: Props) {
           )}
           {isGuest && (
             <div className="controls">
-              <button disabled={busy} onClick={() => execute(invite)}>
+              <Action
+                variant="secondary"
+                disabled={busy}
+                onClick={() => execute(invite)}
+              >
                 {t('Новый код', 'New code')}
-              </button>
-              <button
+              </Action>
+              <Action
+                variant="secondary"
                 disabled={busy}
                 onClick={() =>
                   execute(async () => {
@@ -230,7 +247,7 @@ export function Sharing({ busy, execute, close, joined, active }: Props) {
                 }
               >
                 {t('Отозвать приглашение', 'Revoke invitation')}
-              </button>
+              </Action>
             </div>
           )}
         </section>
