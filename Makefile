@@ -1,13 +1,13 @@
 .DEFAULT_GOAL := help
 GO_MODULE := github.com/shanth1/podcaster/station
 BEVY_BIN := $(CURDIR)/renderer-bevy/target/release/station-bevy
-.PHONY: help radio radio-run radio-server frontend-deps setup doctor up down restart status logs pair build server renderer frontend simulator test race check test-e2e proto bevy-build bevy-bench worker provision deploy rollback
+.PHONY: help radio radio-run radio-server frontend-deps setup doctor up down restart status logs pair build server renderer frontend simulator test race check test-e2e proto bevy-build bevy-bench worker provision deploy activate rollback
 help:
 	@echo "make setup | doctor | up [NATIVE=1] [GPU=1] [LAN=1] [SITE=classroom] | up MOCK=1"
 	@echo "make status | logs | restart | down"
 	@echo "make radio | radio-run [RADIO_PORT=8091]"
 	@echo "make build | check | test | race | test-e2e | proto | bevy-bench"
-	@echo "make provision | deploy [VERSION=...] | rollback | worker [GPU=1]"
+	@echo "make provision [GATEWAY=external] | deploy [VERSION=...] | activate | rollback | worker [GPU=1]"
 setup doctor up down restart pair:
 	@python3 scripts/station.py $@
 status logs:
@@ -51,7 +51,13 @@ bevy-build:
 bevy-bench: bevy-build
 	"$(BEVY_BIN)" --benchmark
 	cd backend && BEVY_RENDERER="$(BEVY_BIN)" go test ./internal/render -run TestBevy -bench 'Benchmark(Compose|Bevy)' -benchtime=120x
+WORKER_COMMAND = bin/station-render
+ifdef DEPLOY_HOST
+ifeq ($(WORKER_URL)$(WORKER_KEY),)
+WORKER_COMMAND = python3 scripts/deploy.py worker
+endif
+endif
 worker: renderer $(if $(filter 1,$(GPU)),bevy-build)
-	BEVY_RENDERER="$(if $(filter 1,$(GPU)),$(BEVY_BIN))" bin/station-render
-provision deploy rollback:
+	BEVY_RENDERER="$(if $(filter 1,$(GPU)),$(BEVY_BIN))" $(WORKER_COMMAND)
+provision deploy activate rollback:
 	@python3 scripts/deploy.py $@

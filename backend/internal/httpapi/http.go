@@ -39,6 +39,7 @@ func WithStreamCheck(r *http.Request, check func() bool) *http.Request {
 // Stream sends the latest snapshot on connect, reconnect and invalidation.
 func Stream(w http.ResponseWriter, r *http.Request, snapshot func() (any, <-chan struct{})) {
 	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("X-Accel-Buffering", "no")
 	ctrl := http.NewResponseController(w)
 	tick := time.NewTicker(15 * time.Second)
 	defer tick.Stop()

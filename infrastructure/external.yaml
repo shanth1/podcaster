@@ -1,0 +1,42 @@
+name: podcaster
+services:
+  signaliki-web:
+    image: podcaster-web:${RELEASE:?set RELEASE}
+    pull_policy: never
+    environment:
+      STUDIO_KEY: ${STUDIO_KEY:?set STUDIO_KEY}
+      WORKER_KEY: ${WORKER_KEY:?set WORKER_KEY}
+      WATCH_KEY: ${WATCH_KEY:-}
+      LIVEKIT_API: http://signaliki-livekit:7880
+      RENDER_SIGNAL_URL: wss://${RTC_DOMAIN:?set RTC_DOMAIN}
+      RECORDINGS_DIR: /recordings
+      LIVEKIT_URL: wss://${RTC_DOMAIN:?set RTC_DOMAIN}
+      LIVEKIT_SECRET: ${LIVEKIT_SECRET:?set LIVEKIT_SECRET}
+    volumes:
+      - ${RECORDINGS_HOST_DIR:?set RECORDINGS_HOST_DIR}:/recordings
+    networks: [gateway]
+    restart: unless-stopped
+    depends_on:
+      - signaliki-livekit
+    logging: &logs
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+  signaliki-livekit:
+    image: livekit/livekit-server:v1.13.11
+    command: --config /etc/livekit.yaml
+    environment:
+      LIVEKIT_KEYS: "station: ${LIVEKIT_SECRET:?set LIVEKIT_SECRET}"
+    ports:
+      - "7881:7881/tcp"
+      - "7882:7882/udp"
+    volumes:
+      - ./livekit.server.yaml:/etc/livekit.yaml:ro
+    networks: [gateway]
+    restart: unless-stopped
+    logging: *logs
+networks:
+  gateway:
+    external: true
+    name: web-gateway

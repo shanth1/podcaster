@@ -1,0 +1,8 @@
+location ^~ /podcaster.v1.Render/ {
+        set $render_backend signaliki-web:18091;
+        grpc_pass grpc://$render_backend;
+        grpc_set_header Host $host;
+        grpc_connect_timeout 5s;
+        grpc_read_timeout 60s;
+        grpc_send_timeout 60s;
+    }

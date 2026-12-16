@@ -25,16 +25,35 @@ def configuration():
                 if '=' in line and not line.startswith('#'))
 
 
-def provision(web, rtc):
+def validate_domains(web, rtc):
     for domain in (web, rtc):
         if not re.fullmatch(r'([a-zA-Z0-9][a-zA-Z0-9-]*\.)+[a-zA-Z]{2,63}', domain):
             raise ValueError('Invalid public domain')
     if web.lower() == rtc.lower():
         raise ValueError('Use separate station and RTC domains')
+
+
+def platform():
+    sp.run(['docker', 'network', 'inspect', 'web-gateway'], stdout=sp.DEVNULL, check=True)
+    arch = sp.check_output(['docker', 'version', '--format', '{{.Server.Os}}/{{.Server.Arch}}'],
+                           text=True).strip()
+    if arch not in ('linux/amd64', 'linux/arm64'):
+        raise ValueError(f'Unsupported Docker platform: {arch}')
+    return arch
+
+
+def provision(web, rtc, gateway='caddy'):
+    validate_domains(web, rtc)
+    if gateway not in ('external', 'caddy'):
+        raise ValueError('GATEWAY must be external or caddy')
     if ENV.exists():
         settings = configuration()
         if (settings.get('WEB_DOMAIN'), settings.get('RTC_DOMAIN')) != (web, rtc):
             raise ValueError(f'Domains differ from {ENV}. Check the existing configuration.')
+        if settings.get('GATEWAY', 'caddy') != gateway:
+            raise ValueError('Gateway differs from existing installation. Use a fresh installation.')
+    if gateway == 'external':
+        platform()
     sp.run(['docker', 'compose', 'version'], check=True)
     sp.run(['docker', 'info', '--format', '{{.ServerVersion}}'], check=True)
     SHARED.mkdir(exist_ok=True)
@@ -48,15 +67,17 @@ def provision(web, rtc):
     if not ENV.exists():
         with ENV.open('x') as out:
             print('WEB_DOMAIN=' + web, 'RTC_DOMAIN=' + rtc, sep='\n', file=out)
+            print('GATEWAY=' + gateway, file=out)
             for key in ['STUDIO_KEY', 'WORKER_KEY', 'WATCH_KEY', 'LIVEKIT_SECRET']:
                 print(key + '=' + secrets.token_hex(32), file=out)
     print('Configuration:', ENV, '(existing credentials preserved)')
 
 
 def compose(release, *args):
+    filename = 'external.yaml' if configuration().get('GATEWAY') == 'external' else 'server.yaml'
     env = dict(os.environ, RELEASE=release.name, RECORDINGS_HOST_DIR=str(SHARED / 'recordings'))
     sp.run(['docker', 'compose', '-p', 'podcaster', '--env-file', str(ENV),
-            '-f', str(release / 'infrastructure/server.yaml'), *args], check=True, env=env)
+            '-f', str(release / 'infrastructure' / filename), *args], check=True, env=env)
 
 
 def idle(url, key):
@@ -95,6 +116,46 @@ def wait_ready(url, rtc):
     raise RuntimeError(f'Check HTTPS endpoints {url}/healthz and {rtc}') from error
 
 
+def gateway_configs(release, settings):
+    validate_domains(settings['WEB_DOMAIN'], settings['RTC_DOMAIN'])
+    source = release / 'infrastructure'
+    template = (source / 'gateway.conf.template').read_text()
+    grpc = (source / 'render.grpc.template').read_text()
+    directory = release / 'gateway'
+    directory.mkdir(exist_ok=True)
+    for role, upstream in [('web', 'signaliki-web:8090'), ('rtc', 'signaliki-livekit:7880')]:
+        domain = settings[role.upper() + '_DOMAIN']
+        config = template.replace('<DOMAIN>', domain).replace('<ROLE>', role)
+        config = config.replace('<UPSTREAM>', upstream).replace('<RENDER>', grpc if role == 'web' else '')
+        (directory / (domain + '.conf')).write_text(config)
+
+
+def install(commit, upload, gateway):
+    if not re.fullmatch('[0-9a-f]{40,64}', commit) or not re.fullmatch(r'\.station-[0-9a-f]{32}\.tar\.gz', upload):
+        raise ValueError('Invalid release')
+    release = RELEASES / commit
+    archive = Path.home() / upload
+    try:
+        settings = configuration()
+        if gateway != settings.get('GATEWAY', 'caddy'):
+            raise ValueError('Gateway configuration changed during deployment')
+        if not release.exists() or gateway == 'external':
+            with tempfile.TemporaryDirectory(dir=RELEASES) as temp:
+                sp.run(['tar', '-xzf', str(archive), '-C', temp], check=True)
+                stage = Path(temp)
+                if gateway == 'external':
+                    platform()
+                    gateway_configs(stage, settings)
+                    image = stage / 'web.tar'
+                    sp.run(['docker', 'load', '-i', str(image)], check=True)
+                    image.unlink()
+                if not release.exists():
+                    stage.rename(release)
+    finally:
+        archive.unlink(missing_ok=True)
+    activate(release, gateway != 'external')
+
+
 def activate(release, build):
     settings = configuration()
     rtc = 'https://' + settings['RTC_DOMAIN'] + '/'
@@ -106,9 +167,20 @@ def activate(release, build):
         compose(release, 'build')
     if previous:
         idle(url, settings['STUDIO_KEY'])
-    args = ('up', '-d', '--wait', '--no-build', '--scale', scale)
+    external = settings.get('GATEWAY') == 'external'
+    args = ('up', '-d', '--wait', '--no-build')
+    if not external:
+        args += ('--scale', scale)
+    pending = BASE / 'pending'
+    if external and not previous:
+        pending.unlink(missing_ok=True)
     try:
         compose(release, *args)
+        if external and not previous:
+            link(pending, release)
+            print('Pending:', release.name, 'Install configs from ~/podcaster/pending/gateway/')
+            print('After gateway reload run make activate. Do not start a broadcast yet.')
+            return
         wait_ready(url, rtc)
     except Exception:
         if previous:
@@ -123,32 +195,41 @@ def activate(release, build):
 def main(action, *args):
     os.umask(0o077)
     RELEASES.mkdir(parents=True, exist_ok=True)
-    lock = (BASE / '.deploy.lock').open('a')
-    fcntl.flock(lock, fcntl.LOCK_EX)
+    with (BASE / '.deploy.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return run(action, *args)
+
+
+def run(action, *args):
     if action == 'provision':
         return provision(*args)
     if not ENV.exists():
         raise RuntimeError('Run make provision first')
-    if action in ('status', 'logs'):
+    settings = configuration()
+    gateway = settings.get('GATEWAY', 'caddy')
+    if action == 'profile':
+        profile = {'gateway': gateway}
+        if gateway == 'external':
+            profile.update(platform=platform(), site=settings.get('STATION_SITE', 'default'))
+        print(json.dumps(profile))
+    elif action == 'activate':
+        pending = BASE / 'pending'
+        if gateway != 'external' or CURRENT.exists() or not pending.exists():
+            raise ValueError('No pending first deployment')
+        release = pending.resolve(strict=True)
+        url = 'https://' + settings['WEB_DOMAIN']
+        wait_ready(url, 'https://' + settings['RTC_DOMAIN'] + '/')
+        link(CURRENT, release)
+        pending.unlink()
+        print('Active:', release.name, url)
+    elif action in ('status', 'logs'):
         if not CURRENT.exists():
             # A failed first installation has no current symlink yet.
             command = ['ps', '-a'] if action == 'status' else ['logs', '--tail', '100']
             return sp.run(['docker', 'compose', '-p', 'podcaster', *command], check=True)
         compose(CURRENT.resolve(strict=True), *(['ps'] if action == 'status' else ['logs', '--tail', '100']))
     elif action == 'deploy':
-        commit, upload = args
-        if not re.fullmatch('[0-9a-f]{40,64}', commit) or not re.fullmatch(r'\.station-[0-9a-f]{32}\.tar\.gz', upload):
-            raise ValueError('Invalid release')
-        release = RELEASES / commit
-        archive = Path.home() / upload
-        try:
-            if not release.exists():
-                with tempfile.TemporaryDirectory(dir=RELEASES) as temp:
-                    sp.run(['tar', '-xzf', str(archive), '-C', temp], check=True)
-                    Path(temp).rename(release)
-        finally:
-            archive.unlink(missing_ok=True)
-        activate(release, True)
+        install(*args)
     elif action == 'rollback':
         activate(PREVIOUS.resolve(strict=True), False)
     else:

@@ -1,0 +1,105 @@
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from scripts import deploy, remote
+
+
+class ExternalDeployment(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.env = self.root / 'station.env'
+        self.env.write_text('WEB_DOMAIN=web.example.org\nRTC_DOMAIN=rtc.example.org\n'
+                            'STUDIO_KEY=test\nGATEWAY=external\n')
+        paths = patch.multiple(remote, BASE=self.root, CURRENT=self.root / 'current',
+                               PREVIOUS=self.root / 'previous', ENV=self.env)
+        paths.start()
+        self.addCleanup(paths.stop)
+
+    def test_external_package_and_routes(self):
+        # A tiny Git tree exercises the actual archive workflow without a Docker daemon.
+        repo = self.root / 'repo'
+        for directory in ['backend', 'frontend', 'infrastructure']:
+            (repo / directory).mkdir(parents=True)
+            (repo / directory / 'private-source').touch()
+        for name in ['external.yaml', 'gateway.conf.template', 'render.grpc.template', 'livekit.server.yaml']:
+            shutil.copyfile(Path('infrastructure') / name, repo / 'infrastructure' / name)
+        subprocess.run(['git', 'init', '-q'], cwd=repo, check=True)
+        subprocess.run(['git', 'add', '.'], cwd=repo, check=True)
+        tree = subprocess.check_output(['git', 'write-tree'], cwd=repo, text=True).strip()
+        run = subprocess.run
+
+        def build(args, **kwargs):
+            if args[0] == 'git':
+                kwargs['cwd'] = repo
+            if args[0] != 'docker':
+                return run(args, **kwargs)
+            self.assertIn('linux/amd64', args)
+            self.assertEqual(args[args.index('--target') + 1], 'web')
+            (Path(kwargs['cwd']) / 'web.tar').write_bytes(b'image')
+
+        with tempfile.TemporaryFile() as output, patch.object(deploy.sp, 'run', side_effect=build):
+            deploy.package_external(tree, 'linux/amd64', 'default', output)
+            output.seek(0)
+            with tarfile.open(fileobj=output) as archive:
+                self.assertIn('web.tar', archive.getnames())
+                self.assertFalse(any('private-source' in path for path in archive.getnames()))
+        remote.gateway_configs(repo, remote.configuration())
+        web = (repo / 'gateway/web.example.org.conf').read_text()
+        rtc = (repo / 'gateway/rtc.example.org.conf').read_text()
+        self.assertIn('signaliki-web:18091', web)
+        self.assertIn('grpc_pass grpc://$', web)
+        self.assertIn('signaliki-livekit:7880', rtc)
+        self.assertNotIn('grpc_pass', rtc)
+        self.assertNotIn('<', web + rtc)
+
+    @patch('scripts.remote.wait_ready')
+    @patch('scripts.remote.idle')
+    @patch('scripts.remote.compose')
+    def test_first_activation_update_and_rollback(self, compose, idle, ready):
+        old, new = self.root / 'old', self.root / 'new'
+        old.mkdir()
+        new.mkdir()
+        remote.activate(old, False)
+        ready.assert_not_called()
+        self.assertFalse(remote.CURRENT.exists())
+        self.assertEqual((self.root / 'pending').resolve(), old)
+        ready.side_effect = RuntimeError('missing TLS')
+        with self.assertRaises(RuntimeError):
+            remote.run('activate')
+        self.assertFalse(remote.CURRENT.exists())
+        ready.side_effect = None
+        remote.run('activate')
+        self.assertEqual(remote.CURRENT.resolve(), old)
+        with self.assertRaises(ValueError):
+            remote.run('activate')
+        remote.activate(new, False)
+        idle.assert_called_once_with('https://web.example.org', 'test')
+        remote.run('rollback')
+        self.assertEqual(remote.CURRENT.resolve(), old)
+        for call in compose.call_args_list:
+            self.assertNotIn('build', call.args)
+            self.assertNotIn('--scale', call.args)
+
+    def test_no_implicit_migration(self):
+        with self.assertRaises(ValueError):
+            remote.provision('web.example.org', 'rtc.example.org', 'caddy')
+
+    @patch('scripts.deploy.os.execv')
+    @patch('scripts.deploy.sp.check_output')
+    def test_worker_secret_stays_out_of_arguments(self, ssh, execute):
+        ssh.return_value = 'WORKER_KEY=private-key\nWEB_DOMAIN=web.example.org\n'
+        with patch.dict(os.environ, {'DEPLOY_HOST': 'test'}):
+            execute.side_effect = SystemExit()
+            with self.assertRaises(SystemExit):
+                deploy.deploy('worker')
+            self.assertEqual(os.environ['WORKER_URL'], 'https://web.example.org')
+            self.assertEqual(os.environ['WORKER_KEY'], 'private-key')
+            self.assertNotIn('private-key', str(execute.call_args))

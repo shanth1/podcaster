@@ -11,6 +11,6 @@
 | Медиа | [LiveKit](../backend/internal/rtc), [воркер](../backend/cmd/renderer), [рендер](../backend/internal/render), [сцены](../backend/internal/scenes), [GPU](../renderer-bevy) |
 | Протокол | [Protobuf](../contracts/render.proto), [сгенерированный Go](../backend/internal/wire) |
 | Браузер | [Студия и просмотр](../frontend/src/main.tsx), [приглашения](../frontend/src/Sharing.tsx), [архив](../frontend/src/Archive.tsx), [сайты](../frontend/sites) |
-| Развёртывание | [Compose](../infrastructure/server.yaml), [Caddy](../infrastructure/Caddyfile), [SSH](../scripts/deploy.py), [релизы](../scripts/remote.py) |
+| Развёртывание | [Compose](../infrastructure/server.yaml), [внешний Gateway](../infrastructure/external.yaml), [Caddy](../infrastructure/Caddyfile), [Nginx](../infrastructure/gateway.conf.template), [SSH](../scripts/deploy.py), [релизы](../scripts/remote.py) |
 | Автономная проверка | [Симулятор](../backend/cmd/simulator), [синтетические сцены](../backend/media/scenes) |
 | Тесты | [Go](../backend/tests), [браузер](../tests/browser), [управление запуском](../tests/scripts), [CI](../.github/workflows/station.yml) |

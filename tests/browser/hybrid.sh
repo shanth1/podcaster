@@ -24,8 +24,34 @@ export LIVEKIT_SECRET="$(openssl rand -hex 32)" WORKER_KEY="$(openssl rand -hex 
 export WORKER_URL="https://$WEB_DOMAIN" WORKER_CA_FILE="$dir/tls/cert.pem"
 export STATION_URL="$WORKER_URL"
 export LAN_TEST_SPKI="$(openssl x509 -in "$WORKER_CA_FILE" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64)"
+base=infrastructure/server.yaml
+override=tests/browser/hybrid.yaml
+proxy=caddy
+if [ "${GATEWAY:-}" = external ]; then
+  test "${SERVER_RENDER:-0}" = 0
+  base=infrastructure/external.yaml
+  override=tests/browser/external.yaml
+  proxy=nginx
+  export RELEASE="hybrid-$$" RECORDINGS_HOST_DIR="$dir/recordings"
+  mkdir "$dir/infrastructure"
+  cp infrastructure/*.template "$dir/infrastructure/"
+  python3 - <<'NGINX'
+import os
+from pathlib import Path
+from scripts.remote import gateway_configs
+
+root = Path(os.environ['HYBRID_DIR'])
+gateway_configs(root, dict(WEB_DOMAIN='web.test', RTC_DOMAIN='rtc.test'))
+for domain, port in [('web.test', 19443), ('rtc.test', 19444)]:
+    path = root / 'gateway' / (domain + '.conf')
+    config = path.read_text().replace('listen 443', f'listen {port}')
+    config = config.replace(f'/etc/letsencrypt/live/{domain}/fullchain.pem', '/tls/cert.pem')
+    config = config.replace(f'/etc/letsencrypt/live/{domain}/privkey.pem', '/tls/key.pem')
+    path.write_text(''.join(line for line in config.splitlines(True) if '/etc/letsencrypt/' not in line))
+NGINX
+fi
 compose() {
-  docker compose -p "podcaster-hybrid-$$" -f infrastructure/server.yaml -f tests/browser/hybrid.yaml "$@"
+  docker compose -p "podcaster-hybrid-$$" -f "$base" -f "$override" "$@"
 }
 cleanup() {
   if [ -n "${worker:-}" ]; then
@@ -33,10 +59,19 @@ cleanup() {
     wait "$worker" || true
   fi
   compose down
+  if [ "$proxy" = nginx ]; then docker image rm "podcaster-web:$RELEASE" || true; fi
 }
 trap cleanup EXIT
-compose up -d --build $services
-curl --noproxy '*' --cacert "$WORKER_CA_FILE" --retry 15 --retry-all-errors --retry-delay 1 -fsS "$STATION_URL/healthz" || { compose logs --tail=10 caddy; exit 1; }
+if [ "$proxy" = nginx ]; then
+  docker buildx build --target web -t "podcaster-web:$RELEASE" -f infrastructure/Dockerfile --output "type=docker,dest=$dir/web.tar" .
+  docker load -i "$dir/web.tar"
+  compose up -d nginx
+  compose exec -T nginx nginx -t
+  compose up -d --no-build
+else
+  compose up -d --build $services
+fi
+curl --noproxy '*' --cacert "$WORKER_CA_FILE" --retry 15 --retry-all-errors --retry-delay 1 -fsS "$STATION_URL/healthz" || { compose logs --tail=10 "$proxy"; exit 1; }
 SSL_CERT_FILE="$WORKER_CA_FILE" python3 - <<'CHECK'
 import os
 from scripts.remote import idle, wait_ready
