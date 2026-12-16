@@ -24,10 +24,36 @@ body {
   --accent: var(--aqua);
 }
 @media (max-height: 700px) and (max-width: 719px) {
+  .map-view .board {
+    min-height: 386px;
+  }
   .map-view .readout p {
     min-height: 1lh;
   }
   .unavailable {
     padding-bottom: 6px;
+  }
+}
+.role-links {
+  display: flex;
+  gap: 8px;
+}
+.role-links a {
+  flex: 1;
+  text-align: center;
+}
+@media (min-width: 720px) {
+  .role-links {
+    flex-shrink: 0;
+  }
+  .role-links a {
+    white-space: nowrap;
+  }
+}
+@media (max-width: 719px) {
+  .role-links a.sl-action,
+  .role-links a.sl-secondary {
+    padding-inline: 6px;
+    font-size: 15px;
   }
 }

@@ -123,3 +123,19 @@ func TestPrivateArchiveAndPass(t *testing.T) {
 	send("POST", "/api/studio/revoke", "", host, 204)
 	send("POST", "/api/guest", `{"code":"`+pin+`"}`, nil, 403)
 }
+
+func TestRadioTemplate(t *testing.T) {
+	web := fstest.MapFS{
+		"index.html": {Data: []byte("Station")},
+		"radio.html": {Data: []byte("Radio")},
+	}
+	s := New(Config{Web: web, StudioKey: "private", WatchKey: "closed", Room: "studio"}, controlledMedia{}, "", "", t.TempDir())
+	defer s.Close()
+	for path, page := range map[string]string{"/radio": "Radio", "/guest": "Station", "/studio": "Station"} {
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != 200 || w.Body.String() != page || len(w.Result().Cookies()) > 0 {
+			t.Errorf("unexpected entry point for %s: %d %q", path, w.Code, w.Body.String())
+		}
+	}
+}

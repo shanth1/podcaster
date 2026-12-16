@@ -26,17 +26,15 @@ export default function Room(display: Display) {
   } = station;
   const phase = run?.phase;
   const live = phase === 'live';
-  const heading = host
-    ? t('Рубка', 'Bridge')
-    : viewer
-      ? t('Прямой эфир', 'Live stream')
-      : t('Связь', 'Call');
+  const heading = viewer
+    ? t('Прямой эфир', 'Live stream')
+    : t('Рубка', 'Bridge');
   const prompt = host
     ? t('Ключ студии', 'Studio key')
     : t('Ключ просмотра', 'Viewer key');
   const login = !allowed && (host || viewer);
   useEffect(() => {
-    document.title = heading + ' · ' + __SITE__.title;
+    document.title = heading + ' · ' + names[role] + ' · ' + __SITE__.title;
   }, [heading]);
   return (
     <>
@@ -127,6 +125,11 @@ export default function Room(display: Display) {
             <Action type="submit" disabled={busy}>
               {busy ? t('Проверяем…', 'Checking…') : t('Войти', 'Enter')}
             </Action>
+            {host && (
+              <ActionLink href="/guest" variant="secondary">
+                {t('Войти гостем по коду', 'Join as guest with a code')}
+              </ActionLink>
+            )}
           </form>
         </div>
       ) : viewer ? (

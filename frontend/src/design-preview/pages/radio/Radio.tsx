@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { t } from '../../shared/i18n';
-import type { Display } from '../../../signaliki/graphics';
+import { Tuner, type Display } from '../../../signaliki/graphics';
 import { Action, DigitField } from '../../../signaliki/controls';
-import { Tuner } from '../../features/tuning';
 
 const sample = '731904';
 export function Radio(display: Display) {

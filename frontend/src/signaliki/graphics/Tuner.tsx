@@ -1,4 +1,4 @@
-import { SignalField, type Display } from '../../../signaliki/graphics';
+import { SignalField, type Display } from './SignalField';
 import './tuning.css';
 export function Tuner({
   count,
@@ -6,7 +6,7 @@ export function Tuner({
   ...display
 }: Display & { count: number; tuned: boolean }) {
   return (
-    <div className="field dial">
+    <div className="field sl-dial">
       <SignalField shape="ring" level={tuned ? 1 : count / 9} {...display} />
       <svg
         aria-hidden="true"
@@ -26,7 +26,7 @@ export function Tuner({
           />
         ))}
       </svg>
-      <span className="frequency sl-meta">
+      <span className="sl-frequency sl-meta">
         {tuned ? '✓ 6 / 6' : '· ' + count + ' / 6 ·'}
       </span>
     </div>

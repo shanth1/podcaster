@@ -33,6 +33,8 @@ def review(browser, width, height):
     def serve(route):
         path = urlsplit(route.request.url).path
         requests.append(path)
+        if path == "/radio":
+            return route.fulfill(path=dist / "radio.html")
         if path in ["/", "/guest", "/watch", "/studio"]:
             return route.fulfill(path=dist / "index.html")
         if path.startswith("/assets/"):
@@ -76,7 +78,7 @@ def review(browser, width, height):
 
     def enter(slot, path):
         page.locator(f".sl-module[data-signal={slot}]").press("Enter")
-        link = page.locator(".readout a")
+        link = page.locator(f'.readout a[href="{path}"]')
         expect(link).to_have_attribute("href", path)
         link.press("Enter")
         page.wait_for_url(url + path)
@@ -95,14 +97,29 @@ def review(browser, width, height):
     expect(page.locator(".readout a")).to_have_count(0)
     expect(button("Недоступно")).to_be_disabled()
     capture("list")
-    enter("radio", "/guest")
+    enter("radio", "/radio")
+    page.get_by_label("Ваш код").fill("123456")
+    expect(page.locator("h1")).to_have_text("Коды не совпали")
+    button("Вставить код").click()
+    expect(page.locator("h1")).to_have_text("На одной волне")
+    capture("radio")
+    assert not any(path.startswith("/api/") for path in requests[requests.index("/radio"):])
+    page.locator("header a").click()
+    expect(page.locator(".sl-module[aria-pressed=true]")).to_have_attribute("data-signal", "radio")
+    page.locator(".sl-module[data-signal=studio]").click()
+    expect(page.get_by_role("link", name="Войти ведущим")).to_have_attribute("href", "/studio")
+    expect(page.get_by_role("link", name="Войти гостем")).to_have_attribute("href", "/guest")
+    capture("roles")
+    page.get_by_role("link", name="Войти гостем").click()
+    expect(page.locator("h1")).to_have_text("Рубка")
+    expect(page.locator("main")).to_have_attribute("data-signal", "studio")
     page.get_by_label("Код гостя").fill("0001 2345")
     expect(page.get_by_label("Код гостя")).to_have_value("00012345")
     expect(page.locator(".mixer")).to_have_count(0)
     expect(page.locator(".sl")).to_have_attribute("data-motion", "off")
     capture("guest")
     page.locator("header a").click()
-    expect(page.locator(".sl-module[aria-pressed=true]")).to_have_attribute("data-signal", "radio")
+    expect(page.locator(".sl-module[aria-pressed=true]")).to_have_attribute("data-signal", "studio")
     enter("station", "/watch")
     expect(page.locator(".screen")).to_be_visible()
     expect(page.locator("aside")).to_have_count(int(site["chat"]))
@@ -110,6 +127,7 @@ def review(browser, width, height):
     page.locator("header a").click()
     enter("studio", "/studio")
     expect(page.get_by_placeholder("Ключ студии")).to_be_visible()
+    expect(page.get_by_role("link", name="Войти гостем по коду")).to_have_attribute("href", "/guest")
     capture("login")
     config["authorized"] = True
     page.reload()

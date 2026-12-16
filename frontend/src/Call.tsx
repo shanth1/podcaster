@@ -113,11 +113,7 @@ export default function Call({ station, config, display }: Props) {
                 />
               ))
             ) : (
-              <SignalField
-                {...display}
-                shape={host ? 'wave' : 'ring'}
-                level={host ? 0.65 : call.hasLink ? 1 : call.pin.length / 8}
-              />
+              <SignalField {...display} shape="wave" level={0.65} />
             )}
           </div>
           {!host &&
@@ -143,6 +139,14 @@ export default function Call({ station, config, display }: Props) {
                 )}
               />
             ))}
+          {!host && !call.joined && (
+            <p>
+              {t(
+                'Ведущий может вывести звонок в эфир и записать его.',
+                'The host can broadcast and record the call.'
+              )}
+            </p>
+          )}
           <div className="controls">
             {!call.local ? (
               <>

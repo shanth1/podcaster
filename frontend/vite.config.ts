@@ -21,6 +21,9 @@ export default defineConfig({
       },
     },
   ],
+  build: {
+    rollupOptions: { input: ['index.html', 'radio.html'] },
+  },
   define: {
     __SITE__: JSON.stringify(site),
     __CHAT__: JSON.stringify(site.chat),

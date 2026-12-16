@@ -104,6 +104,9 @@ func New(cfg Config, media Media, workerURL, key, dir string) *Server {
 	for _, path := range []string{"/{$}", "/studio", "/watch", "/guest"} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, cfg.Web, "index.html") })
 	}
+	mux.HandleFunc("GET /radio", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, cfg.Web, "radio.html")
+	})
 	mux.Handle("GET /assets/", http.FileServerFS(cfg.Web))
 	protected := http.NewCrossOriginProtection().Handler(mux)
 	s.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

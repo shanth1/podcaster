@@ -1,4 +1,7 @@
-.dial svg {
+.sl-dial {
+  position: relative;
+}
+.sl-dial svg {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -6,10 +9,10 @@
   pointer-events: none;
   --dial: color-mix(in srgb, var(--accent) 70%, var(--ink));
 }
-.sl[data-theme='light'] .dial svg {
+.sl[data-theme='light'] .sl-dial svg {
   --dial: var(--ink);
 }
-.frequency {
+.sl-frequency {
   position: absolute;
   left: 50%;
   top: 50%;

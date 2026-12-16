@@ -22,7 +22,7 @@ export function Home() {
   const names = {
     station: t('Эфир', 'Channel'),
     studio: t('Рубка', 'Bridge'),
-    radio: t('Связь', 'Call'),
+    radio: t('Радио', 'Radio'),
     arcade: t('Лаунж', 'Lounge'),
   };
   const data = {
@@ -54,7 +54,7 @@ export function Home() {
       state: recording ? 'active' : 'idle',
       status:
         count === undefined
-          ? t('Ведущий', 'Host')
+          ? t('Ведущий и гость', 'Host & guest')
           : t('Микс ', 'Mix ') + count + '/2',
       indicators: recording ? (
         <span className="recording">
@@ -69,21 +69,21 @@ export function Home() {
         />
       ) : undefined,
       detail: t(
-        'Звонок, сцены, микшер и записи',
-        'Call, scenes, mixer and recordings'
+        'Гостю нужен код из 8 цифр или ссылка.',
+        'Guests need an 8-digit code or a link.'
       ),
       href: '/studio',
-      action: t('Открыть пульт', 'Open controls'),
+      action: t('Войти ведущим', 'Enter as host'),
     },
     radio: {
       state: 'idle',
-      status: t('Гость', 'Guest'),
+      status: t('Демо', 'Demo'),
       detail: t(
-        'Звонок с ведущим по коду из восьми цифр',
-        'Join the host with an eight-digit code'
+        'Одна волна для двоих. Макет без связи.',
+        'One wave for two. Demo without a connection.'
       ),
-      href: '/guest',
-      action: t('Открыть связь', 'Open call'),
+      href: '/radio',
+      action: t('Открыть демо', 'Open demo'),
     },
     arcade: {
       state: 'fault',
@@ -125,15 +125,23 @@ export function Home() {
         list={list}
       />
       <div className="unavailable sl-meta">
-        {t('Пока недоступны', 'Unavailable')} · {t('Радио', 'Radio')} /{' '}
-        {t('Подкасты', 'Podcasts')}
+        {t('Подкасты пока недоступны', 'Podcasts are currently unavailable')}
       </div>
       <div className="readout" id="selection" data-signal={selected}>
         <div aria-live="polite" aria-atomic="true">
           <h2>{names[selected]}</h2>
           <p>{entry.detail}</p>
         </div>
-        {entry.href ? (
+        {selected === 'studio' ? (
+          <div className="role-links">
+            <ActionLink href={data.studio.href}>
+              {data.studio.action}
+            </ActionLink>
+            <ActionLink href="/guest" variant="secondary">
+              {t('Войти гостем', 'Enter as guest')}
+            </ActionLink>
+          </div>
+        ) : entry.href ? (
           <ActionLink href={entry.href}>{entry.action} ↗</ActionLink>
         ) : (
           <Action disabled>{entry.action}</Action>
