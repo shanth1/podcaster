@@ -4,6 +4,12 @@ import { t } from './language';
 import { RangeControl } from './signaliki/controls';
 import { Gauge } from './signaliki/instruments';
 
+function formatLevel(value: number) {
+  if (value === 0) return t('0% · −∞ dB', '0% · −∞ dB');
+  const db = 40 * Math.log10(value / 100);
+  return `${value}% · ${db > 0 ? '+' : ''}${db.toFixed(1)} dB`;
+}
+
 function Channel({
   name,
   value,
@@ -29,7 +35,7 @@ function Channel({
         step={5}
         value={draft ?? value}
         disabled={busy}
-        format={(v) => v + '%'}
+        format={formatLevel}
         onChange={(next) => {
           // Zero is also the mute command. Send it immediately instead of
           // depending on a pointer-up/blur event after a touch gesture.
@@ -117,8 +123,8 @@ export function Mixer({
       </div>
       <p>
         {t(
-          'Усиление в эфире и записи. На звук в звонке не влияет.',
-          'Gain for the broadcast and recording. Call audio stays unchanged.'
+          'Перцептивное усиление в эфире и записи. 100% — исходный уровень, 200% — +12 dB. На звук в звонке не влияет.',
+          'Perceptual broadcast and recording gain. 100% is unity, 200% is +12 dB. Call audio stays unchanged.'
         )}
       </p>
     </div>

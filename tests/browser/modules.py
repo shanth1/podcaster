@@ -53,6 +53,8 @@ def review(browser, width, height):
             return route.fulfill(json=dict(phase="idle"))
         if path.endswith("/messages") and site["chat"]:
             return route.fulfill(json=[])
+        if path == "/api/studio/source":
+            return route.fulfill(json=dict(active=False, owned=False, joined=False))
         if path == "/api/studio/sharing":
             return route.fulfill(json=sharing)
         if path == "/api/studio/invite":

@@ -104,7 +104,9 @@ func (in *inputs) snapshot(pcm []byte, levels [2]int32) ([2]*frame, bool) {
 			pictures[i] = s.picture
 		}
 		active = active || pictures[i] != nil || time.Since(s.lastAudio) < 3*time.Second
-		gain := float64(levels[i]) / 100
+		// A quadratic perceptual curve keeps 100% at unity, gives 200%
+		// +12 dB (4x amplitude), and makes low slider positions useful.
+		gain := math.Pow(float64(levels[i])/100, 2)
 		n := min(samples, len(s.samples))
 		for j, v := range s.samples[:n] {
 			factor := min(1, float64(j)/240)

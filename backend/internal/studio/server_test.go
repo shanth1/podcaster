@@ -51,7 +51,19 @@ func TestStudioLifecycle(t *testing.T) {
 		t.Fatal("invalid cookie policy")
 	}
 	post("/api/studio/join", "", nil, 403)
-	post("/api/studio/join", "", host, 200)
+	client := "12345678-1234-1234-1234-123456789012"
+	post("/api/studio/source", `{"client":"`+client+`","claim":true}`, host, 200)
+	post("/api/studio/join", `{"client":"`+client+`"}`, host, 200)
+	otherClient := "12345678-1234-1234-1234-123456789013"
+	other := post("/api/studio/source", `{"client":"`+otherClient+`","claim":true}`, host, 200)
+	var ownership struct {
+		Active bool `json:"active"`
+		Owned  bool `json:"owned"`
+	}
+	if err := json.Unmarshal(other.Body.Bytes(), &ownership); err != nil || !ownership.Active || ownership.Owned {
+		t.Fatal("second publisher claimed the host source", other.Body.String())
+	}
+	post("/api/studio/join", `{"client":"`+otherClient+`"}`, host, 409)
 	post("/api/studio/invite", "", nil, 403)
 	issue := func() string { return `{"code":"` + value(post("/api/studio/invite", "", host, 201), "code") + `"}` }
 	expired := issue()

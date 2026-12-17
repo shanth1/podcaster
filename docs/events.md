@@ -4,7 +4,8 @@
 
 | Операция | Путь |
 | --- | --- |
-| Подключить и закрыть звонок | POST `/api/studio/join`, `/api/studio/close` |
+| Подключить и закрыть звонок | POST `/api/studio/join`, `/api/studio/close`. JOIN принимает client арендованного источника |
+| Источник ведущего | POST `/api/studio/source` с client и claim/release/joined. Ответ active/owned/joined; одна серверная аренда на 12 секунд, неограниченное число контрольных вкладок |
 | Гость | POST `/api/studio/invite`, `/api/studio/revoke` |
 | Просмотр | GET `/api/studio/sharing`, POST `/api/studio/viewers` с mode public, private или invite |
 | Управление | POST `/api/studio/prepare` и `/api/studio/start` с Idempotency-Key и опциональным `{"empty":true}`, `/api/studio/{run}/stop`, `/api/studio/mix`. START публикует готовый предпросмотр текущего запуска |

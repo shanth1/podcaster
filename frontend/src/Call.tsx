@@ -43,9 +43,11 @@ export default function Call({ station, config, display }: Props) {
       label={
         call.joined
           ? t('В звонке', 'Connected')
-          : call.local
-            ? t('Предпросмотр', 'Preview')
-            : t('Устройства выключены', 'Devices off')
+          : call.sourceBusy
+            ? t('Источник в другой вкладке', 'Source in another tab')
+            : call.local
+              ? t('Предпросмотр', 'Preview')
+              : t('Устройства выключены', 'Devices off')
       }
     />
   );
@@ -161,28 +163,37 @@ export default function Call({ station, config, display }: Props) {
           )}
           <div className="controls">
             {!call.local ? (
-              <>
-                <Action
-                  disabled={busy}
-                  onClick={() => execute(() => call.acquire('both'))}
-                >
-                  {t('Включить камеру и звук', 'Enable camera and audio')}
-                </Action>
-                <Action
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={() => execute(() => call.acquire('audio'))}
-                >
-                  {t('Только звук', 'Audio only')}
-                </Action>
-                <Action
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={() => execute(() => call.acquire('video'))}
-                >
-                  {t('Только камера', 'Camera only')}
-                </Action>
-              </>
+              call.sourceBusy ? (
+                <p>
+                  {t(
+                    'Камера и микрофон уже передаются из другой вкладки. Здесь доступны микшер, сцена, запись и доступы без повторного входа в звонок.',
+                    'The camera and microphone are already publishing from another tab. Use this tab for the mixer, scene, recording and access without rejoining.'
+                  )}
+                </p>
+              ) : (
+                <>
+                  <Action
+                    disabled={busy}
+                    onClick={() => execute(() => call.acquire('both'))}
+                  >
+                    {t('Включить камеру и звук', 'Enable camera and audio')}
+                  </Action>
+                  <Action
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => execute(() => call.acquire('audio'))}
+                  >
+                    {t('Только звук', 'Audio only')}
+                  </Action>
+                  <Action
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => execute(() => call.acquire('video'))}
+                  >
+                    {t('Только камера', 'Camera only')}
+                  </Action>
+                </>
+              )
             ) : (
               <>
                 {!call.joined && (
@@ -231,10 +242,15 @@ export default function Call({ station, config, display }: Props) {
           </div>
           <p>
             {!call.joined
-              ? t(
-                  'До входа в звонок предпросмотр виден только вам.',
-                  'Your preview is private until you join.'
-                )
+              ? call.sourceBusy
+                ? t(
+                    'Эта вкладка не меняет источник и не разрывает существующий звонок.',
+                    'This tab does not replace the source or interrupt the current call.'
+                  )
+                : t(
+                    'До входа в звонок предпросмотр виден только вам.',
+                    'Your preview is private until you join.'
+                  )
               : offline || !run
                 ? t('Проверяем состояние эфира.', 'Checking broadcast status.')
                 : publicActive || run.phase === 'stopping'
@@ -252,12 +268,14 @@ export default function Call({ station, config, display }: Props) {
                         'Only participants hear the call until the host goes live.'
                       )}
           </p>
-          <DevicePanel
-            stream={call.local}
-            selection={call.selection}
-            busy={busy}
-            change={(kind, id) => execute(() => call.change(kind, id))}
-          />
+          {!call.sourceBusy && (
+            <DevicePanel
+              stream={call.local}
+              selection={call.selection}
+              busy={busy}
+              change={(kind, id) => execute(() => call.change(kind, id))}
+            />
+          )}
           {host && desk && (
             <GuestSharing
               busy={blocked}
@@ -286,7 +304,7 @@ export default function Call({ station, config, display }: Props) {
                 config={config}
                 station={station}
                 blocked={blocked}
-                canStart={!!call.local}
+                canStart={!!call.local || call.sourceJoined}
                 start={start}
                 prepare={prepare}
                 monitor={monitoring}

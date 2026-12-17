@@ -96,6 +96,14 @@ export async function request<T>(path: string, body?: object): Promise<T> {
         'Сначала закройте публичный доступ.',
         'Make viewer access private first.'
       ),
+      source_busy: t(
+        'Источник ведущего уже открыт в другой вкладке. Используйте её устройства или продолжите здесь как пульт.',
+        'The host source is already open in another tab. Use its devices or continue here as a control panel.'
+      ),
+      invalid_source: t(
+        'Не удалось проверить владельца источника. Обновите вкладку.',
+        'Could not verify the source owner. Reload the tab.'
+      ),
       host_required: t(
         'Войдите в студию повторно.',
         'Sign in to the studio again.'

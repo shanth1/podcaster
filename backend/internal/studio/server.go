@@ -47,6 +47,7 @@ type Server struct {
 	mu            sync.Mutex
 	call          atomic.Value
 	invite        auth.Invitation
+	sourceLease   hostSource
 }
 
 func New(cfg Config, media Media, workerURL, key, dir string) *Server {
@@ -63,7 +64,8 @@ func New(cfg Config, media Media, workerURL, key, dir string) *Server {
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("POST /api/guest", s.guest)
 	private := http.NewServeMux()
-	private.HandleFunc("POST /api/studio/join", s.host(func(w http.ResponseWriter, r *http.Request) { s.join(w, "host") }))
+	private.HandleFunc("POST /api/studio/join", s.host(s.joinHost))
+	private.HandleFunc("POST /api/studio/source", s.host(s.source))
 	private.HandleFunc("POST /api/studio/start", s.host(s.start))
 	private.HandleFunc("POST /api/studio/prepare", s.host(s.prepare))
 	private.HandleFunc("POST /api/studio/{run}/stop", s.host(s.stop))
@@ -323,6 +325,7 @@ func (s *Server) closeCall(w http.ResponseWriter, r *http.Request) {
 	old := s.call.Swap(rand.Text()).(string)
 	s.invite = auth.Invitation{}
 	s.guestID = ""
+	s.sourceLease = hostSource{}
 	s.mu.Unlock()
 	if err := s.media.CloseCall(old); err != nil {
 		log.Printf("close call: %v", err)

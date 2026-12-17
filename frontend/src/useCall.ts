@@ -22,11 +22,34 @@ export function useCall(
   const devices = useRef<MediaStream | null>(null);
   const session = useRef<Session | null>(null);
   const [pin, setPin] = useState('');
+  const sourceClient = useRef(crypto.randomUUID());
+  const sourceOwned = useRef(false);
+  const sourceJoined = useRef(false);
+  const [sourceState, setSourceState] = useState({
+    active: false,
+    owned: false,
+    joined: false,
+  });
   const [hasLink, setHasLink] = useState(() => !!location.hash.slice(1));
   const invite = useRef(location.hash.slice(1));
   const sources: Source[] = [...stage.sources];
   if (local && role !== 'viewer') sources.unshift({ id: role, stream: local });
+  function releaseHostSource() {
+    if (!host || !sourceOwned.current) return;
+    sourceOwned.current = false;
+    sourceJoined.current = false;
+    setSourceState({ active: false, owned: false, joined: false });
+    const body = JSON.stringify({
+      client: sourceClient.current,
+      release: true,
+    });
+    navigator.sendBeacon(
+      '/api/studio/source',
+      new Blob([body], { type: 'application/json' })
+    );
+  }
   function leave() {
+    sourceJoined.current = false;
     generation.current++;
     session.current?.close();
     session.current = null;
@@ -35,8 +58,52 @@ export function useCall(
     release(devices.current);
     devices.current = null;
     setLocal(null);
+    releaseHostSource();
   }
   const exit = useEffectEvent(leave);
+  const syncSource = useEffectEvent(async () => {
+    if (!host || denied) return;
+    try {
+      const next = await post<{
+        active: boolean;
+        owned: boolean;
+        joined: boolean;
+      }>('/api/studio/source', {
+        client: sourceClient.current,
+        claim: sourceOwned.current,
+        joined: sourceJoined.current,
+      });
+      const lost = sourceOwned.current && !next.owned;
+      sourceOwned.current = next.owned;
+      setSourceState(next);
+      if (lost) {
+        exit();
+        error(
+          t(
+            'Источник ведущего используется в другой вкладке. Эта вкладка остаётся пультом.',
+            'The host source is used in another tab. This tab remains a control panel.'
+          )
+        );
+      }
+    } catch {
+      // Desk connectivity already reports stale control state. Keep the
+      // current publisher alive during a temporary status request failure.
+    }
+  });
+  useEffect(() => {
+    if (!host || denied) return;
+    let stopped = false;
+    let timer: number;
+    const poll = async () => {
+      await syncSource();
+      if (!stopped) timer = window.setTimeout(poll, 3000);
+    };
+    void poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [denied]);
   useEffect(() => {
     const close = () => exit();
     window.addEventListener('pagehide', close);
@@ -52,7 +119,29 @@ export function useCall(
     )
       exit();
   }, [callID, denied]);
+  async function claimHostSource() {
+    if (!host) return;
+    const next = await post<{
+      active: boolean;
+      owned: boolean;
+      joined: boolean;
+    }>('/api/studio/source', {
+      client: sourceClient.current,
+      claim: true,
+      joined: sourceJoined.current,
+    });
+    sourceOwned.current = next.owned;
+    setSourceState(next);
+    if (!next.owned)
+      throw new Error(
+        t(
+          'Камера и микрофон ведущего уже используются в другой вкладке. Эта вкладка может управлять эфиром без повторного подключения.',
+          'The host camera and microphone are already used in another tab. This tab can control the broadcast without reconnecting.'
+        )
+      );
+  }
   async function acquire(mode: 'audio' | 'video' | 'both') {
+    await claimHostSource();
     const current = generation.current;
     const tracks: MediaStreamTrack[] = [];
     const failures: string[] = [];
@@ -71,6 +160,8 @@ export function useCall(
     if (tracks.length) {
       setMic(true);
       attach(new MediaStream(tracks));
+    } else {
+      releaseHostSource();
     }
     if (failures.length) error(failures.join(' '));
   }
@@ -127,8 +218,11 @@ export function useCall(
   }
   async function join() {
     if (!local || session.current) return;
+    await claimHostSource();
     const ticket = host
-      ? await post<Ticket>('/api/studio/join')
+      ? await post<Ticket>('/api/studio/join', {
+          client: sourceClient.current,
+        })
       : await post<Ticket>('/api/guest', { code: invite.current || pin });
     if (!host) {
       invite.current = '';
@@ -145,7 +239,9 @@ export function useCall(
     try {
       await current.connect(ticket, local);
       if (session.current !== current) throw new Error();
+      sourceJoined.current = true;
       setJoined(true);
+      void claimHostSource().catch(() => {});
     } catch {
       if (session.current === current) leave();
       throw new Error(
@@ -192,5 +288,8 @@ export function useCall(
     camera,
     toggleMic,
     toggleCamera,
+    sourceActive: host && sourceState.active,
+    sourceJoined: host && sourceState.joined,
+    sourceBusy: host && sourceState.active && !sourceState.owned,
   };
 }

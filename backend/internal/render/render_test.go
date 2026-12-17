@@ -37,7 +37,7 @@ func TestProgramLevels(t *testing.T) {
 	for _, c := range []struct {
 		host, guest int32
 		want        int16
-	}{{0, 0, 0}, {100, 0, 5000}, {0, 100, 2000}, {50, 200, 6500}} {
+	}{{0, 0, 0}, {100, 0, 5000}, {0, 100, 2000}, {50, 0, 1250}, {200, 0, 20000}, {50, 200, 9250}} {
 		for range samples {
 			in[0].samples = append(in[0].samples, 5000)
 			in[1].samples = append(in[1].samples, 2000)
