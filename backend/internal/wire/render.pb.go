@@ -75,6 +75,7 @@ type Job struct {
 	Host          int32                  `protobuf:"varint,6,opt,name=host,proto3" json:"host,omitempty"`
 	Guest         int32                  `protobuf:"varint,7,opt,name=guest,proto3" json:"guest,omitempty"`
 	Revision      uint64                 `protobuf:"varint,8,opt,name=revision,proto3" json:"revision,omitempty"`
+	AllowEmpty    bool                   `protobuf:"varint,9,opt,name=allow_empty,json=allowEmpty,proto3" json:"allow_empty,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -163,6 +164,13 @@ func (x *Job) GetRevision() uint64 {
 		return x.Revision
 	}
 	return 0
+}
+
+func (x *Job) GetAllowEmpty() bool {
+	if x != nil {
+		return x.AllowEmpty
+	}
+	return false
 }
 
 type Output struct {
@@ -299,7 +307,7 @@ const file_contracts_render_proto_rawDesc = "" +
 	"\n" +
 	"\x16contracts/render.proto\x12\fpodcaster.v1\"\x18\n" +
 	"\x06Worker\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\xaf\x01\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xd0\x01\n" +
 	"\x03Job\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05lease\x18\x02 \x01(\tR\x05lease\x12\x10\n" +
@@ -308,7 +316,9 @@ const file_contracts_render_proto_rawDesc = "" +
 	"\x05scene\x18\x05 \x01(\tR\x05scene\x12\x12\n" +
 	"\x04host\x18\x06 \x01(\x05R\x04host\x12\x14\n" +
 	"\x05guest\x18\a \x01(\x05R\x05guest\x12\x1a\n" +
-	"\brevision\x18\b \x01(\x04R\brevision\"\xb4\x01\n" +
+	"\brevision\x18\b \x01(\x04R\brevision\x12\x1f\n" +
+	"\vallow_empty\x18\t \x01(\bR\n" +
+	"allowEmpty\"\xb4\x01\n" +
 	"\x06Output\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05lease\x18\x02 \x01(\tR\x05lease\x12\x1a\n" +

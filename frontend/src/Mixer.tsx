@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { names, type Desk, type Config, type Mix } from './api';
 import { t } from './language';
-import { Action, RangeControl } from './signaliki/controls';
+import { RangeControl } from './signaliki/controls';
 import { Gauge } from './signaliki/instruments';
 
 function Channel({
@@ -16,7 +16,6 @@ function Channel({
   busy: boolean;
 }) {
   const [draft, setDraft] = useState<number>();
-  const [restore, setRestore] = useState(100);
   const commit = () => {
     if (!busy && draft !== undefined && draft !== value) change(draft);
     setDraft(undefined);
@@ -37,23 +36,11 @@ function Channel({
         onKeyUp={commit}
         onBlur={commit}
       />
-      <Action
-        variant="secondary"
-        disabled={busy}
-        aria-label={
-          (value ? t('Отключить', 'Mute') : t('Вернуть', 'Unmute')) +
-          ' · ' +
-          name
-        }
-        onClick={() => {
-          if (value) setRestore(value);
-          change(value ? 0 : restore);
-        }}
-      >
-        {value
-          ? t('Убрать из микса', 'Mute in mix')
-          : t('Вернуть в микс', 'Restore in mix')}
-      </Action>
+      <small className="sl-meta" data-in-mix={(draft ?? value) > 0}>
+        {(draft ?? value) > 0
+          ? t('В миксе', 'In mix')
+          : t('Вне микса · 0%', 'Out of mix · 0%')}
+      </small>
     </div>
   );
 }

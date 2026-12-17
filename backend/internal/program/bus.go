@@ -36,6 +36,7 @@ type segment struct {
 type session struct {
 	id, worker, lease string
 	token             string
+	allowEmpty        bool
 	last              time.Time
 	segments          []segment
 	failed            chan error
@@ -51,10 +52,12 @@ type Bus struct {
 	mix           Mix
 	rec           recorder
 	viewers       map[string]time.Time
+	workers       map[string]time.Time
+	now           func() time.Time
 }
 
 func New(url, key, dir string, ticket func() (string, error)) *Bus {
-	return &Bus{rec: recorder{archive: recording.Archive{Dir: dir}}, url: url, key: key, dir: dir, ticket: ticket, mix: Mix{Scene: "grid", Host: 100, Guest: 100, Revision: 1}}
+	return &Bus{rec: recorder{archive: recording.Archive{Dir: dir}}, url: url, key: key, dir: dir, ticket: ticket, mix: Mix{Scene: "grid", Host: 100, Guest: 100, Revision: 1}, workers: make(map[string]time.Time), now: time.Now}
 }
 
 func (b *Bus) RPC() *grpc.Server {
@@ -70,7 +73,7 @@ func (b *Bus) RPC() *grpc.Server {
 }
 
 func (b *Bus) Run(ctx context.Context, job broadcast.Job, ready func()) error {
-	s := &session{id: job.RunID, lease: rand.Text(), failed: make(chan error, 1), ready: make(chan struct{}), last: time.Now()}
+	s := &session{id: job.RunID, lease: rand.Text(), allowEmpty: job.AllowEmpty, failed: make(chan error, 1), ready: make(chan struct{}), last: time.Now()}
 	b.mu.Lock()
 	b.current = s
 	b.viewers = make(map[string]time.Time)
@@ -107,7 +110,10 @@ func (b *Bus) Run(ctx context.Context, job broadcast.Job, ready func()) error {
 			}
 			if age > timeout {
 				log.Printf("renderer timeout %s", job.RunID)
-				return errors.New("renderer timeout")
+				if first != nil {
+					return errors.New("renderer_unavailable")
+				}
+				return errors.New("output_stalled")
 			}
 		}
 	}
@@ -116,11 +122,23 @@ func (b *Bus) Run(ctx context.Context, job broadcast.Job, ready func()) error {
 func (b *Bus) Poll(ctx context.Context, w *wire.Worker) (*wire.Job, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	s := b.current
-	if w.Id == "" || s == nil || (s.worker != "" && s.worker != w.Id) {
+	if w.Id == "" {
 		return &wire.Job{}, nil
 	}
-	msg := &wire.Job{Id: s.id, Lease: s.lease, Scene: b.mix.Scene, Host: b.mix.Host, Guest: b.mix.Guest, Revision: b.mix.Revision}
+	now := b.now()
+	for id, last := range b.workers {
+		if now.Sub(last) > 10*time.Second {
+			delete(b.workers, id)
+		}
+	}
+	if len(b.workers) < 64 || b.workers[w.Id] != (time.Time{}) {
+		b.workers[w.Id] = now
+	}
+	s := b.current
+	if s == nil || (s.worker != "" && s.worker != w.Id) {
+		return &wire.Job{}, nil
+	}
+	msg := &wire.Job{Id: s.id, Lease: s.lease, Scene: b.mix.Scene, Host: b.mix.Host, Guest: b.mix.Guest, Revision: b.mix.Revision, AllowEmpty: s.allowEmpty}
 	if s.worker == "" {
 		token, err := b.ticket()
 		if err != nil {
@@ -141,8 +159,13 @@ func (b *Bus) Report(ctx context.Context, out *wire.Output) (*wire.Ack, error) {
 		return nil, status.Error(codes.FailedPrecondition, "stale lease")
 	}
 	if out.Failure != "" {
+		code := "worker_failed"
+		switch out.Failure {
+		case "renderer_unavailable", "renderer_disconnected", "host_media_missing", "livekit_failed", "encoder_failed", "output_stalled", "input_lost":
+			code = out.Failure
+		}
 		select {
-		case s.failed <- errors.New("worker ended unexpectedly"):
+		case s.failed <- errors.New(code):
 		default:
 		}
 		return &wire.Ack{}, nil
@@ -209,6 +232,20 @@ func (b *Bus) Snapshot() (Mix, int, string) {
 	}
 	state, _ := b.rec.status()
 	return b.mix, len(b.viewers), state
+}
+
+func (b *Bus) RendererStatus() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.workers) == 0 {
+		return "unknown"
+	}
+	for _, last := range b.workers {
+		if b.now().Sub(last) <= 2*time.Second {
+			return "healthy"
+		}
+	}
+	return "unavailable"
 }
 
 func (b *Bus) Presence(id, run string, active bool) {

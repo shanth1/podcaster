@@ -65,6 +65,7 @@ func New(cfg Config, media Media, workerURL, key, dir string) *Server {
 	private := http.NewServeMux()
 	private.HandleFunc("POST /api/studio/join", s.host(func(w http.ResponseWriter, r *http.Request) { s.join(w, "host") }))
 	private.HandleFunc("POST /api/studio/start", s.host(s.start))
+	private.HandleFunc("POST /api/studio/prepare", s.host(s.prepare))
 	private.HandleFunc("POST /api/studio/{run}/stop", s.host(s.stop))
 	private.HandleFunc("POST /api/studio/invite", s.host(s.issue))
 	private.HandleFunc("POST /api/studio/revoke", s.host(s.revoke))
@@ -81,9 +82,13 @@ func New(cfg Config, media Media, workerURL, key, dir string) *Server {
 	private.HandleFunc("GET /api/desk", s.desk)
 	private.HandleFunc("POST /api/presence", s.presence)
 	private.HandleFunc("GET /api/program/{run}/{name}", s.program)
+	private.HandleFunc("GET /api/studio/preview/{run}/{name}", s.host(s.preview))
 	transport.MountStatus(private, s.runs)
 	if cfg.Chat {
-		chat.MountAPI(private, rooms, s.canChat)
+		chat.MountRunAPI(private, rooms, s.canChat, func(room, run string) (string, uint64, bool) {
+			st, _, ok := s.runs.Snapshot(room)
+			return string(st.Phase), st.Version, ok && room == cfg.Room && st.RunID == run
+		})
 	}
 	var limit limiter
 	mux.Handle("/api/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -91,7 +96,7 @@ func New(cfg Config, media Media, workerURL, key, dir string) *Server {
 			httpapi.Error(w, 403, "access_required")
 			return
 		}
-		if r.Method == "POST" && r.URL.Path == "/api/rooms/"+cfg.Room+"/messages" && !limit.allow(r, cfg.Secure && r.TLS == nil, time.Now()) {
+		if r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/api/rooms/"+cfg.Room+"/broadcast/") && strings.HasSuffix(r.URL.Path, "/messages") && !limit.allow(r, cfg.Secure && r.TLS == nil, time.Now()) {
 			httpapi.Error(w, 429, "slow_down")
 			return
 		}
@@ -215,6 +220,10 @@ func (s *Server) viewers(w http.ResponseWriter, r *http.Request) {
 		s.viewerSession = ""
 		w.WriteHeader(204)
 	case "invite":
+		if s.public {
+			httpapi.Error(w, 409, "public_access")
+			return
+		}
 		offer, err := auth.Issue()
 		if err != nil {
 			httpapi.Error(w, 503, "unavailable")
@@ -306,7 +315,7 @@ func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
 func (s *Server) closeCall(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	st, _, _ := s.runs.Snapshot(s.cfg.Room)
-	if st.Phase == broadcast.Starting || st.Phase == broadcast.Live || st.Phase == broadcast.Stopping {
+	if st.Phase == broadcast.Preparing || st.Phase == broadcast.Ready || st.Phase == broadcast.Starting || st.Phase == broadcast.Live || st.Phase == broadcast.Stopping {
 		s.mu.Unlock()
 		httpapi.Error(w, 409, "occupied")
 		return

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { viewer, post } from './api';
 import { t } from './language';
 
-export function Program({ run }: { run: string }) {
+export function Program({ run, preview = false }: { run: string; preview?: boolean }) {
   const ref = useRef<HTMLVideoElement>(null);
   const [muted, setMuted] = useState(true);
   const [status, setStatus] = useState<
@@ -12,7 +12,9 @@ export function Program({ run }: { run: string }) {
   const [attempt, retry] = useState(0);
   useEffect(() => {
     const el = ref.current!;
-    const url = '/api/program/' + run + '/index.m3u8';
+    const url = preview
+      ? '/api/studio/preview/' + run + '/index.m3u8'
+      : '/api/program/' + run + '/index.m3u8';
     const id = crypto.randomUUID();
     let active = true,
       present = false,
@@ -106,7 +108,7 @@ export function Program({ run }: { run: string }) {
       el.removeAttribute('src');
       el.load();
     };
-  }, [run, attempt]);
+  }, [run, attempt, preview]);
   return (
     <div className="program">
       <video data-program ref={ref} muted={muted} playsInline autoPlay />

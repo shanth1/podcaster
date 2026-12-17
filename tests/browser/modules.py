@@ -26,9 +26,11 @@ def review(browser, width, height):
                   scenes=[dict(id="grid", name="Дуэт", en="Grid"),
                           dict(id="cube", name="Орбита", en="Orbit")])
     mix = dict(scene="grid", revision=1, applied=1, host=100, guest=95)
-    desk = dict(mix=mix, viewers=0, record="", call="1")
+    desk = dict(mix=mix, viewers=0, record="", call="1", renderer="healthy", guestActive=False)
     offline = False
     stale = None
+    sharing = dict(public=False, canRestrict=True, hasPass=False, guestPending=False)
+    offer = dict(code="test-code", pin="12345678", expires="2099-01-01T00:00:00Z")
 
     def serve(route):
         path = urlsplit(route.request.url).path
@@ -51,6 +53,23 @@ def review(browser, width, height):
             return route.fulfill(json=dict(phase="idle"))
         if path.endswith("/messages") and site["chat"]:
             return route.fulfill(json=[])
+        if path == "/api/studio/sharing":
+            return route.fulfill(json=sharing)
+        if path == "/api/studio/invite":
+            sharing["guestPending"] = True
+            return route.fulfill(json=offer)
+        if path == "/api/studio/revoke":
+            sharing["guestPending"] = False
+            return route.fulfill(status=204)
+        if path == "/api/studio/viewers":
+            mode = route.request.post_data_json["mode"]
+            if mode == "invite" and sharing["public"]:
+                return route.fulfill(status=409, json={"error": "public_access"})
+            sharing["public"] = mode == "public"
+            sharing["hasPass"] = mode == "invite"
+            if mode == "invite":
+                return route.fulfill(json=offer)
+            return route.fulfill(status=204)
         if path == "/api/studio/mix" and config["authorized"]:
             if route.request.post_data_json["revision"] != mix["revision"]:
                 return route.fulfill(status=409, json={"error": "invalid_mix"})
@@ -63,6 +82,7 @@ def review(browser, width, height):
     context.route("**/*", serve)
     context.add_init_script("""delete window.EventSource;
         window.captures = 0;
+        navigator.clipboard.writeText = async value => { window.copiedLink = value; };
         navigator.mediaDevices.getUserMedia = () => {
             window.captures++;
             throw Error('Unexpected capture');
@@ -122,7 +142,7 @@ def review(browser, width, height):
     expect(page.locator(".sl-module[aria-pressed=true]")).to_have_attribute("data-signal", "studio")
     enter("station", "/watch")
     expect(page.locator(".screen")).to_be_visible()
-    expect(page.locator("aside")).to_have_count(int(site["chat"]))
+    expect(page.locator("aside")).to_have_count(0)
     capture("watch")
     page.locator("header a").click()
     enter("studio", "/studio")
@@ -131,21 +151,34 @@ def review(browser, width, height):
     capture("login")
     config["authorized"] = True
     page.reload()
+    expect(button("Завершить звонок для всех")).to_have_count(0)
+    button("Пригласить гостя").click()
+    expect(page.locator(".shareContent")).to_be_visible()
+    expect(button("Завершить звонок для всех")).to_have_count(0)
+    button("Отозвать приглашение").click()
     if width < 900:
-        expect(button("Микшер")).to_be_visible()
+        expect(button("Эфир")).to_be_visible()
         expect(page.locator(".call canvas")).to_be_visible()
         capture("studio-call")
-        button("Микшер").click()
+        button("Эфир").click()
+    button("Доступ зрителей").click()
+    button("Создать приглашение").click()
+    page.once("dialog", lambda dialog: dialog.accept())
+    button("Открыть всем").click()
+    expect(button("Создать приглашение")).to_have_count(0)
+    button("Закрыть доступ").click()
+    expect(button("Создать приглашение")).to_be_visible()
+    button("Скрыть").click()
     guest = page.get_by_role("slider", name="Громкость · Гость")
     expect(guest).to_be_enabled()
     capture("studio")
     guest.press("ArrowRight")
     expect(guest).to_have_value("100")
-    expect(button("Отключить · Гость")).to_be_enabled()
     assert mix["guest"] == 100
     expect(page.locator(".sl-gauge").last).to_contain_text("100%")
-    button("Отключить · Гость").click()
+    guest.press("Home")
     expect(guest).to_have_value("0")
+    expect(page.get_by_text("Вне микса · 0%", exact=True)).to_be_visible()
     if width == 1280:
         # Hold the first tab one revision behind while the second switches scenes.
         stale = dict(desk, mix=mix.copy())
@@ -154,7 +187,7 @@ def review(browser, width, height):
         other.locator(".mixer select").select_option("cube")
         expect(other.locator(".mixer select")).to_have_value("cube")
         assert other.evaluate("window.captures === 0")
-        button("Вернуть · Гость").click()
+        guest.press("ArrowRight")
         expect(page.get_by_role("alert")).to_contain_text("Настройки изменились")
         stale = None
         expect(page.locator(".mixer select")).to_have_value("cube")
@@ -165,9 +198,9 @@ def review(browser, width, height):
         expect(page.locator("[data-mix]")).to_have_attribute("data-mix", "unknown")
         offline = False
         expect(guest).to_be_enabled()
-        button("Вернуть · Гость").click()
-        expect(guest).to_have_value("100")
-        button("Отключить · Гость").click()
+        guest.press("ArrowRight")
+        expect(guest).to_have_value("5")
+        guest.press("Home")
         expect(guest).to_have_value("0")
     button("EN").click()
     page.locator("nav button").nth(1).click()

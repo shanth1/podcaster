@@ -4,7 +4,7 @@ import { useState, useRef, useEffect } from 'react';
 import { role, names, base, listen, post } from './api';
 
 type Message = { id: number; role: keyof typeof names; text: string };
-export function Chat({ joined }: { joined: boolean }) {
+export function Chat({ joined, run }: { joined: boolean; run: string }) {
   const [items, setItems] = useState<Message[]>([]);
   const [text, setText] = useState('');
   const [error, setError] = useState('');
@@ -19,9 +19,10 @@ export function Chat({ joined }: { joined: boolean }) {
           setItems(next);
           setOffline(false);
         },
-        () => setOffline(true)
+        () => setOffline(true),
+        run
       ),
-    []
+    [run]
   );
   const last = items.at(-1)?.id;
   useEffect(() => {
@@ -33,7 +34,7 @@ export function Chat({ joined }: { joined: boolean }) {
     setBusy(true);
     setError('');
     try {
-      await post(base + '/messages', {
+      await post(base + '/broadcast/' + run + '/messages', {
         text,
         role: role === 'guest' && !joined ? 'viewer' : role,
       });

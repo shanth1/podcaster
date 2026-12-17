@@ -8,6 +8,8 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/shanth1/podcaster/station/internal/wire"
 )
 
 type controlledMedia struct{}
@@ -62,6 +64,10 @@ func TestStudioLifecycle(t *testing.T) {
 	post("/api/guest", code, nil, 403)
 	post("/api/guest", "{}", guest, 200)
 	var st struct{ RunID string }
+	post("/api/studio/start", "", host, 503)
+	if _, err := s.bus.Poll(t.Context(), &wire.Worker{Id: "test-worker"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := json.Unmarshal(post("/api/studio/start", "", host, 202).Body.Bytes(), &st); err != nil || st.RunID == "" {
 		t.Fatal("no run")
 	}
@@ -72,13 +78,105 @@ func TestStudioLifecycle(t *testing.T) {
 	post("/api/studio/mix", "{}", guest, 403)
 	post("/api/studio/mix", `{"scene":"bad","revision":1}`, host, 409)
 	post("/api/studio/mix", `{"scene":"cube","revision":1,"host":100,"guest":0}`, host, 200)
-	chat := "/api/rooms/studio/messages"
+	chat := "/api/rooms/studio/broadcast/" + st.RunID + "/messages"
 	post(chat, `{"text":"test","role":"host"}`, guest, 400)
 	post(chat, `{"text":"test","role":"guest"}`, guest, 201)
 	post(chat, `{"text":"test","role":"viewer"}`, nil, 201)
 	post(prefix+"/stop", "", host, 202)
 	post("/api/guest", "{}", guest, 200)
 }
+func TestPreviewAccessAndChatRuns(t *testing.T) {
+	s := New(Config{Web: fstest.MapFS{}, StudioKey: "host", Room: "studio", Chat: true}, controlledMedia{}, "", "", t.TempDir())
+	defer s.Close()
+	send := func(method, path, body, key string, cookie *http.Cookie, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		if key != "" {
+			r.Header.Set("Idempotency-Key", key)
+		}
+		if cookie != nil {
+			r.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s %s: got %d, want %d: %s", method, path, w.Code, want, w.Body.String())
+		}
+		return w
+	}
+	host := send("POST", "/api/login", `{"key":"host"}`, "", nil, 204).Result().Cookies()[0]
+	if _, err := s.bus.Poll(t.Context(), &wire.Worker{Id: "worker"}); err != nil {
+		t.Fatal(err)
+	}
+	var st struct {
+		RunID string `json:"runId"`
+	}
+	if err := json.Unmarshal(send("POST", "/api/studio/prepare", `{}`, "prepare-a", host, 202).Body.Bytes(), &st); err != nil || st.RunID == "" {
+		t.Fatal("no preview run", err)
+	}
+	var job *wire.Job
+	var err error
+	for range 500 {
+		job, err = s.bus.Poll(t.Context(), &wire.Worker{Id: "worker"})
+		if err == nil && job.Id == st.RunID {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if err != nil || job == nil || job.Id != st.RunID {
+		t.Fatal("preview was not assigned", job, err)
+	}
+	segment := make([]byte, 188)
+	segment[0] = 0x47
+	for sequence := uint64(0); sequence < 2; sequence++ {
+		if _, err := s.bus.Report(t.Context(), &wire.Output{Id: job.Id, Lease: job.Lease, Sequence: sequence, Segment: segment, Applied: job.Revision}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deadline := time.Now().Add(time.Second)
+	for {
+		current, _, _ := s.runs.Snapshot("studio")
+		if current.Phase == "ready" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("preview not ready", current)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	send("GET", "/api/studio/preview/"+st.RunID+"/index.m3u8", "", "", nil, 403)
+	send("GET", "/api/studio/preview/"+st.RunID+"/index.m3u8", "", "", host, 200)
+	send("GET", "/api/program/"+st.RunID+"/index.m3u8", "", "", nil, 404)
+	send("POST", "/api/studio/start", `{}`, "publish-a", host, 202)
+	chatA := "/api/rooms/studio/broadcast/" + st.RunID + "/messages"
+	send("POST", chatA, `{"text":"first","role":"host"}`, "", host, 201)
+	send("POST", "/api/studio/"+st.RunID+"/stop", `{}`, "stop-a", host, 202)
+	for {
+		current, _, _ := s.runs.Snapshot("studio")
+		if current.Phase == "ended" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("first preview did not stop", current)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	send("GET", chatA, "", "", host, 404)
+	var next struct {
+		RunID string `json:"runId"`
+	}
+	if err := json.Unmarshal(send("POST", "/api/studio/start", `{}`, "start-b", host, 202).Body.Bytes(), &next); err != nil || next.RunID == st.RunID {
+		t.Fatal("invalid next run", next, err)
+	}
+	send("GET", chatA, "", "", host, 404)
+	send("POST", chatA, `{"text":"stale","role":"host"}`, "", host, 409)
+	chatB := "/api/rooms/studio/broadcast/" + next.RunID + "/messages"
+	if body := send("GET", chatB, "", "", host, 200).Body.String(); strings.Contains(body, "first") || strings.Contains(body, "stale") {
+		t.Fatal("chat crossed runs", body)
+	}
+	send("POST", "/api/studio/"+next.RunID+"/stop", `{}`, "stop-b", host, 202)
+}
+
 func TestChatLimit(t *testing.T) {
 	var l limiter
 	now := time.Unix(25, 0)
@@ -117,6 +215,7 @@ func TestPrivateArchiveAndPass(t *testing.T) {
 	send("POST", "/api/studio/viewers", `{"mode":"private"}`, host, 204)
 	send("GET", "/api/desk", "", pass, 403)
 	send("POST", "/api/studio/viewers", `{"mode":"public"}`, host, 204)
+	send("POST", "/api/studio/viewers", `{"mode":"invite"}`, host, 409)
 	send("GET", "/api/desk", "", nil, 200)
 	send("POST", "/api/studio/invite", "", host, 201)
 	pin := s.invite.Pin

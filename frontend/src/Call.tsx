@@ -8,7 +8,7 @@ import type { useStation } from './useStation';
 import { useCall } from './useCall';
 import { Tile } from './Stage';
 import { DevicePanel } from './DevicePanel';
-import { Sharing } from './Sharing';
+import { GuestSharing } from './Sharing';
 import { Desk, RecordingStatus } from './Desk';
 import { Chat } from './Chat';
 import { Program } from './Program';
@@ -25,7 +25,12 @@ export default function Call({ station, config, display }: Props) {
   const call = useCall(desk?.call, setError, !config.access);
   const [muted, setMuted] = useState(false);
   const live = run?.phase === 'live';
-  const active = live || run?.phase === 'starting';
+  const publicActive = live || run?.phase === 'starting';
+  const active =
+    publicActive ||
+    run?.phase === 'preparing' ||
+    run?.phase === 'ready' ||
+    run?.phase === 'stopping';
   const blocked = busy || offline || !run || !desk || run.phase === 'stopping';
   const [view, setView] = useState('call');
   const scene = config.scenes.find((s) => s.id === desk?.mix.scene);
@@ -45,9 +50,13 @@ export default function Call({ station, config, display }: Props) {
     await call.join();
     if (!host) await configure();
   }
-  async function start() {
-    if (!call.joined) await join();
-    await post('/api/studio/start');
+  async function start(empty = false) {
+    if (!empty && !call.joined && call.local) await join();
+    await post('/api/studio/start', { empty });
+  }
+  async function prepare(empty = false) {
+    if (!empty && !call.joined && call.local) await join();
+    await post('/api/studio/prepare', { empty });
   }
   async function closeCall() {
     await post('/api/studio/close');
@@ -63,7 +72,7 @@ export default function Call({ station, config, display }: Props) {
             onChange={setView}
             options={[
               { value: 'call', label: t('Связь', 'Call') },
-              { value: 'mixer', label: t('Микшер', 'Mixer') },
+              { value: 'mixer', label: t('Эфир', 'Broadcast') },
             ]}
           />
           {view === 'call' && !offline && desk && (
@@ -219,15 +228,20 @@ export default function Call({ station, config, display }: Props) {
                 )
               : offline || !run
                 ? t('Проверяем состояние эфира.', 'Checking broadcast status.')
-                : active || run.phase === 'stopping'
+                : publicActive || run.phase === 'stopping'
                   ? t(
                       'Звонок выходит в эфир. Выход из звонка отключает только ваши устройства.',
                       'The call is on air. Leaving disconnects your devices only.'
                     )
-                  : t(
-                      'Звонок слышат только участники. Ведущий запускает эфир отдельно.',
-                      'Only participants hear the call until the host goes live.'
-                    )}
+                  : run.phase === 'preparing' || run.phase === 'ready'
+                    ? t(
+                        'Сцена готовится в разделе «Эфир». Зрители её пока не видят.',
+                        'The scene is being prepared in Broadcast. Viewers cannot see it yet.'
+                      )
+                    : t(
+                        'Звонок слышат только участники. Ведущий запускает эфир отдельно.',
+                        'Only participants hear the call until the host goes live.'
+                      )}
           </p>
           <DevicePanel
             stream={call.local}
@@ -235,16 +249,17 @@ export default function Call({ station, config, display }: Props) {
             busy={busy}
             change={(kind, id) => execute(() => call.change(kind, id))}
           />
-          {host && (
-            <Sharing
+          {host && desk && (
+            <GuestSharing
               busy={blocked}
               execute={execute}
               close={closeCall}
               joined={call.joined}
+              guestActive={desk.guestActive ?? false}
               active={active}
             />
           )}
-          {live && run.runId && (
+          {!host && live && run.runId && (
             <>
               <h2>
                 {t('Выход в эфир · без звука', 'Program monitor · muted')}
@@ -264,9 +279,12 @@ export default function Call({ station, config, display }: Props) {
                 blocked={blocked}
                 canStart={!!call.local}
                 start={start}
+                prepare={prepare}
               />
             )}
-            {__CHAT__ && allowed && <Chat joined={call.joined} />}
+            {__CHAT__ && allowed && publicActive && run?.runId && (
+              <Chat key={run.runId} run={run.runId} joined={call.joined} />
+            )}
           </div>
         )}
       </div>

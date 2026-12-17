@@ -16,6 +16,7 @@ message Job {
   int32 host = 6;
   int32 guest = 7;
   uint64 revision = 8;
+  bool allow_empty = 9;
 }
 message Output {
   string id = 1;

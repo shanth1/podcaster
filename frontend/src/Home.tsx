@@ -13,7 +13,11 @@ export function Home() {
   const [list, setList] = useState(false);
   const { config, run, offline, desk, error, configure, execute, busy } =
     useStation(true);
-  const phase = offline ? undefined : run?.phase;
+  const currentPhase = offline ? undefined : run?.phase;
+  const phase =
+    currentPhase === 'preparing' || currentPhase === 'ready'
+      ? 'idle'
+      : currentPhase;
   const locked = config && !config.access;
   const mix = !offline && config?.authorized ? desk?.mix : undefined;
   const levels = mix && [mix.host, mix.guest];

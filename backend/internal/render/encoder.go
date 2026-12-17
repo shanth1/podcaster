@@ -30,8 +30,10 @@ func Run(parent context.Context, job *atomic.Pointer[wire.Job], report Sink) err
 		return fmt.Errorf("join studio: %w", err)
 	}
 	defer room.Disconnect()
-	if err = in.wait(ctx); err != nil {
-		return err
+	if !initial.AllowEmpty {
+		if err = in.wait(ctx); err != nil {
+			return err
+		}
 	}
 	dir, err := os.MkdirTemp("", "podcaster-*")
 	if err != nil {
@@ -101,6 +103,7 @@ func Run(parent context.Context, job *atomic.Pointer[wire.Job], report Sink) err
 	defer composite.close()
 	start := time.Now()
 	last := start
+	everActive := false
 	for n := 0; ctx.Err() == nil; n++ {
 		target := start.Add(time.Duration(n) * time.Second / fps)
 		if time.Since(target) > 2*time.Second {
@@ -119,8 +122,9 @@ func Run(parent context.Context, job *atomic.Pointer[wire.Job], report Sink) err
 		sources, active := in.snapshot(sound, [2]int32{params.Host, params.Guest})
 		if active {
 			last = time.Now()
-		} else if time.Since(last) > time.Minute {
-			return errors.New("empty studio")
+			everActive = true
+		} else if time.Since(last) > time.Minute && (!initial.AllowEmpty || everActive) {
+			return errors.New("input_lost")
 		}
 		if !composite.draw(frameData, layout, sources, n) {
 			ok = false

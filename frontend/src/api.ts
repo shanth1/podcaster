@@ -27,8 +27,17 @@ export type Config = {
   scenes: { id: string; name: string; en: string }[];
 };
 export type Run = {
-  phase: 'idle' | 'starting' | 'live' | 'stopping' | 'ended' | 'failed';
+  phase:
+    | 'idle'
+    | 'preparing'
+    | 'ready'
+    | 'starting'
+    | 'live'
+    | 'stopping'
+    | 'ended'
+    | 'failed';
   runId?: string;
+  failure?: string;
 };
 export type Ticket = { url: string; token: string; call: string };
 export type Mix = {
@@ -39,7 +48,14 @@ export type Mix = {
   applied: number;
   fallback: boolean;
 };
-export type Desk = { mix: Mix; viewers: number; record: string; call: string };
+export type Desk = {
+  mix: Mix;
+  viewers: number;
+  record: string;
+  call: string;
+  renderer?: 'unknown' | 'unavailable' | 'healthy';
+  guestActive?: boolean;
+};
 export const base = '/api/rooms/' + __SITE__.room;
 
 export class AccessLost extends Error {}
@@ -72,6 +88,14 @@ export async function request<T>(path: string, body?: object): Promise<T> {
       ),
       occupied: t('В студии уже идёт эфир.', 'Studio is on air.'),
       stale_run: t('Эфир уже завершён.', 'This broadcast ended.'),
+      renderer_unavailable: t(
+        'Рендер недоступен. Запустите воркер и повторите.',
+        'Renderer unavailable. Start the worker and try again.'
+      ),
+      public_access: t(
+        'Сначала закройте публичный доступ.',
+        'Make viewer access private first.'
+      ),
       host_required: t(
         'Войдите в студию повторно.',
         'Sign in to the studio again.'
@@ -98,12 +122,14 @@ export function post<T = void>(path: string, body: object = {}) {
 export function listen<T>(
   part: 'broadcast' | 'messages',
   update: (value: T) => void,
-  offline: () => void
+  offline: () => void,
+  run?: string
 ) {
-  const path = base + '/' + part;
+  const path =
+    part === 'messages' ? base + '/broadcast/' + run + '/messages' : base;
   return subscribe(
-    path,
-    (part === 'broadcast' ? base : path) + '/events',
+    part === 'messages' ? path : path + '/broadcast',
+    path + '/events',
     update,
     offline
   );

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -93,27 +94,32 @@ func serve(ctx context.Context, client wire.RenderClient) error {
 	tick := time.NewTicker(300 * time.Millisecond)
 	defer tick.Stop()
 	last := time.Now()
-	var previous string
+	var previous, loggedLease string
+	var loggedRevision uint64
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case err := <-done:
+			if ctx.Err() != nil {
+				return nil
+			}
 			job := current.Load()
 			cancel()
 			done = nil
 			current.Store(nil)
 			log.Printf("renderer ended: %v", err)
-			report(ctx, &wire.Output{Id: job.Id, Lease: job.Lease, Failure: "render_failed"})
+			report(ctx, &wire.Output{Id: job.Id, Lease: job.Lease, Failure: failureCode(err)})
 		case <-tick.C:
 			deadline, finish := context.WithTimeout(ctx, time.Second)
 			job, err := client.Poll(deadline, worker)
 			finish()
 			if err != nil {
+				// A configuration poll is not proof that the output is unhealthy.
+				// Keep rendering and reporting the current lease while Poll recovers.
 				if time.Since(last) > 5*time.Second {
-					stop()
 					last = time.Now()
-					log.Printf("waiting for coordinator: %v", err)
+					log.Printf("coordinator poll failed: %v", err)
 				}
 				continue
 			}
@@ -123,6 +129,10 @@ func serve(ctx context.Context, client wire.RenderClient) error {
 			}
 			if job.Id == "" {
 				continue
+			}
+			if loggedLease != job.Lease || loggedRevision != job.Revision {
+				log.Printf("renderer %s mix revision=%d host=%d guest=%d scene=%s", job.Id, job.Revision, job.Host, job.Guest, job.Scene)
+				loggedLease, loggedRevision = job.Lease, job.Revision
 			}
 			if done != nil {
 				current.Store(job)
@@ -136,6 +146,27 @@ func serve(ctx context.Context, client wire.RenderClient) error {
 			fmt.Printf("Rendering %s\n", job.Id)
 			done, cancel = start(ctx, &current, report)
 		}
+	}
+}
+
+func failureCode(err error) string {
+	if err == nil {
+		return "worker_failed"
+	}
+	message := err.Error()
+	switch {
+	case strings.Contains(message, "host media missing"):
+		return "host_media_missing"
+	case strings.Contains(message, "join studio"):
+		return "livekit_failed"
+	case strings.Contains(message, "input_lost"):
+		return "input_lost"
+	case strings.Contains(message, "encoder"), strings.Contains(message, "ffmpeg"):
+		return "encoder_failed"
+	case err == context.Canceled:
+		return "renderer_disconnected"
+	default:
+		return "worker_failed"
 	}
 }
 

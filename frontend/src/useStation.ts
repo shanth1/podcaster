@@ -16,6 +16,8 @@ export function phaseName(phase?: Run['phase']) {
   if (!phase) return t('Нет данных', 'Unknown');
   return {
     idle: t('В ожидании', 'Waiting'),
+    preparing: t('Подготовка предпросмотра', 'Preparing preview'),
+    ready: t('Предпросмотр готов', 'Preview ready'),
     starting: t('Подготовка эфира', 'Starting'),
     live: t('В эфире', 'Live'),
     stopping: t('Остановка', 'Stopping'),

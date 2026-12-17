@@ -134,7 +134,11 @@ func run() error {
 			return err
 		}
 		exited := make(chan struct{})
-		go func() { err := cmd.Wait(); close(exited); done <- fmt.Errorf("local renderer exited: %v", err) }()
+		go func() {
+			err := cmd.Wait()
+			close(exited)
+			log.Printf("local renderer exited: %v", err)
+		}()
 		defer func() {
 			cmd.Process.Signal(syscall.SIGTERM)
 			select {

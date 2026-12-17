@@ -61,7 +61,11 @@ export default function Room(display: Display) {
                 label={
                   offline
                     ? t('Переподключение', 'Reconnecting')
-                    : phaseName(phase)
+                    : phaseName(
+                        viewer && (phase === 'preparing' || phase === 'ready')
+                          ? 'idle'
+                          : phase
+                      )
                 }
               />
             </span>
@@ -148,12 +152,16 @@ export default function Room(display: Display) {
                   ? t('Проверяем состояние эфира', 'Checking stream status')
                   : phase === 'ended'
                     ? t('Эфир завершён', 'Broadcast ended')
-                    : phase === 'idle'
+                    : phase === 'idle' ||
+                        phase === 'preparing' ||
+                        phase === 'ready'
                       ? t('Эфир ещё не начался', 'Waiting for the host')
                       : phaseName(phase)}
               </h2>
             )}
-            {phase === 'idle' && (
+            {(phase === 'idle' ||
+              phase === 'preparing' ||
+              phase === 'ready') && (
               <p>
                 {t(
                   'Видео появится автоматически',
@@ -162,7 +170,9 @@ export default function Room(display: Display) {
               </p>
             )}
           </section>
-          {__CHAT__ && <Chat joined={false} />}
+          {__CHAT__ &&
+            (phase === 'starting' || phase === 'live') &&
+            run?.runId && <Chat key={run.runId} run={run.runId} joined={false} />}
         </div>
       ) : (
         <Call station={station} config={config} display={display} />

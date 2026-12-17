@@ -74,6 +74,56 @@ func TestRenderLifecycle(t *testing.T) {
 	}
 }
 
+func TestRendererHeartbeat(t *testing.T) {
+	b := New("url", "key", t.TempDir(), func() (string, error) { return "ticket", nil })
+	now := time.Unix(100, 0)
+	b.now = func() time.Time { return now }
+	if got := b.RendererStatus(); got != "unknown" {
+		t.Fatal(got)
+	}
+	if _, err := b.Poll(t.Context(), &wire.Worker{Id: "worker"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.RendererStatus(); got != "healthy" {
+		t.Fatal(got)
+	}
+	now = now.Add(3 * time.Second)
+	if got := b.RendererStatus(); got != "unavailable" {
+		t.Fatal(got)
+	}
+	if _, err := b.Poll(t.Context(), &wire.Worker{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.RendererStatus(); got != "unavailable" {
+		t.Fatal("empty worker refreshed heartbeat", got)
+	}
+}
+
+func TestAllowEmptyAndFailureCode(t *testing.T) {
+	b := New("url", "key", t.TempDir(), func() (string, error) { return "ticket", nil })
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- b.Run(ctx, broadcast.Job{RunID: "empty", AllowEmpty: true}, func() {}) }()
+	var job *wire.Job
+	for tries := 0; tries < 500; tries++ {
+		job, _ = b.Poll(ctx, &wire.Worker{Id: "worker"})
+		if job.Id != "" {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if job == nil || !job.AllowEmpty {
+		t.Fatal("empty mode missing from worker job", job)
+	}
+	if _, err := b.Report(ctx, &wire.Output{Id: job.Id, Lease: job.Lease, Failure: "host_media_missing"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err == nil || err.Error() != "host_media_missing" {
+		t.Fatal("failure code lost", err)
+	}
+	cancel()
+}
+
 func TestRecordingFailure(t *testing.T) {
 	var rec recorder
 	rec.start(t.TempDir() + "/invalid\x00")

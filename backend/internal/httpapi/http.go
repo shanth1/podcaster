@@ -33,6 +33,11 @@ type streamCheck struct{}
 
 // WithStreamCheck revalidates long-running subscriptions after access changes.
 func WithStreamCheck(r *http.Request, check func() bool) *http.Request {
+	previous, _ := r.Context().Value(streamCheck{}).(func() bool)
+	if previous != nil {
+		next := check
+		check = func() bool { return previous() && next() }
+	}
 	return r.WithContext(context.WithValue(r.Context(), streamCheck{}, check))
 }
 

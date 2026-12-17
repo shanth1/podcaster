@@ -3,6 +3,7 @@ package chat
 import (
 	"embed"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -91,4 +92,114 @@ func MountAPI(mux *http.ServeMux, rooms []string, allowRole func(*http.Request, 
 			httpapi.JSON(w, 201, c.post(text, input.Role))
 		})
 	}
+}
+
+// RunResolver returns the authoritative phase and version of a run. The
+// callback belongs to the composition root so chat does not depend on the
+// broadcast package.
+type RunResolver func(room, run string) (phase string, version uint64, ok bool)
+
+type runChannel struct {
+	id      string
+	version uint64
+	channel *channel
+}
+
+type runChannels struct {
+	mu    sync.Mutex
+	rooms map[string]runChannel
+}
+
+func activePhase(phase string) bool { return phase == "starting" || phase == "live" }
+
+func (r *runChannels) get(room, run string, resolve RunResolver) (*channel, bool) {
+	phase, version, ok := resolve(room, run)
+	if !ok || !activePhase(phase) {
+		return nil, false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	current, exists := r.rooms[room]
+	if exists && current.id == run {
+		return current.channel, true
+	}
+	// The resolver has already authenticated the current run. The version check
+	// also prevents a delayed resolver from moving a room back to an older run.
+	if exists && version < current.version {
+		return nil, false
+	}
+	if exists {
+		close(current.channel.changed)
+	}
+	c := &channel{changed: make(chan struct{})}
+	r.rooms[room] = runChannel{id: run, version: version, channel: c}
+	return c, true
+}
+
+func MountRunAPI(mux *http.ServeMux, rooms []string, allowRole func(*http.Request, string) bool, resolve RunResolver) {
+	registry := &runChannels{rooms: make(map[string]runChannel)}
+	validRoom := func(id string) bool { return slices.Contains(rooms, id) }
+	mux.HandleFunc("GET /api/rooms/{room}/broadcast/{run}/messages", func(w http.ResponseWriter, r *http.Request) {
+		room, run := r.PathValue("room"), r.PathValue("run")
+		if !validRoom(room) {
+			httpapi.Error(w, 404, "stale_run")
+			return
+		}
+		c, ok := registry.get(room, run, resolve)
+		if !ok {
+			httpapi.Error(w, 404, "stale_run")
+			return
+		}
+		messages, _ := c.snapshot()
+		httpapi.JSON(w, 200, messages)
+	})
+	mux.HandleFunc("GET /api/rooms/{room}/broadcast/{run}/messages/events", func(w http.ResponseWriter, r *http.Request) {
+		room, run := r.PathValue("room"), r.PathValue("run")
+		if !validRoom(room) {
+			httpapi.Error(w, 404, "stale_run")
+			return
+		}
+		c, ok := registry.get(room, run, resolve)
+		if !ok {
+			httpapi.Error(w, 404, "stale_run")
+			return
+		}
+		r = httpapi.WithStreamCheck(r, func() bool {
+			phase, _, ok := resolve(room, run)
+			return ok && activePhase(phase)
+		})
+		httpapi.Stream(w, r, c.snapshot)
+	})
+	mux.HandleFunc("POST /api/rooms/{room}/broadcast/{run}/messages", func(w http.ResponseWriter, r *http.Request) {
+		room, run := r.PathValue("room"), r.PathValue("run")
+		var input struct {
+			Text string `json:"text"`
+			Role string `json:"role"`
+		}
+		if !validRoom(room) {
+			httpapi.Error(w, 404, "stale_run")
+			return
+		}
+		if !httpapi.Decode(w, r, &input) {
+			return
+		}
+		text := strings.TrimSpace(input.Text)
+		if text == "" || utf8.RuneCountInString(text) > 400 {
+			httpapi.Error(w, 400, "invalid_message")
+			return
+		}
+		if input.Role == "" {
+			input.Role = "viewer"
+		}
+		if !allowRole(r, input.Role) {
+			httpapi.Error(w, 400, "invalid_role")
+			return
+		}
+		c, ok := registry.get(room, run, resolve)
+		if !ok {
+			httpapi.Error(w, 409, "stale_run")
+			return
+		}
+		httpapi.JSON(w, 201, c.post(text, input.Role))
+	})
 }

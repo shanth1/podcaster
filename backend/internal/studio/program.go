@@ -14,17 +14,72 @@ import (
 	"github.com/shanth1/podcaster/station/internal/program"
 )
 
-func (s *Server) start(w http.ResponseWriter, r *http.Request) {
+type startOptions struct {
+	Empty bool `json:"empty"`
+}
+
+func decodeStartOptions(w http.ResponseWriter, r *http.Request) (startOptions, bool) {
+	var input startOptions
+	if r.ContentLength == 0 {
+		return input, true
+	}
+	return input, httpapi.Decode(w, r, &input)
+}
+
+func commandKey(w http.ResponseWriter, r *http.Request) (string, bool) {
 	key := r.Header.Get("Idempotency-Key")
 	if len(key) == 0 || len(key) > 128 {
 		httpapi.Error(w, 400, "invalid_key")
+		return "", false
+	}
+	return key, true
+}
+
+func (s *Server) start(w http.ResponseWriter, r *http.Request) {
+	key, ok := commandKey(w, r)
+	if !ok {
 		return
 	}
-	s.mu.Lock()
-	mix, _, _ := s.bus.Snapshot()
-	st, err := s.runs.Start(s.cfg.Room, mix.Scene, key)
-	s.mu.Unlock()
+	input, ok := decodeStartOptions(w, r)
+	if !ok {
+		return
+	}
+	current, _, _ := s.runs.Snapshot(s.cfg.Room)
+	var st broadcast.State
+	var err error
+	if current.Phase == broadcast.Preparing || current.Phase == broadcast.Ready {
+		st, err = s.runs.Publish(s.cfg.Room, current.RunID)
+	} else {
+		if s.bus.RendererStatus() != "healthy" {
+			httpapi.Error(w, 503, "renderer_unavailable")
+			return
+		}
+		mix, _, _ := s.bus.Snapshot()
+		st, err = s.runs.StartWithOptions(s.cfg.Room, mix.Scene, key, input.Empty)
+	}
 	if err != nil || st.Phase != broadcast.Starting && st.Phase != broadcast.Live {
+		httpapi.Error(w, 409, "occupied")
+		return
+	}
+	httpapi.JSON(w, 202, st)
+}
+
+func (s *Server) prepare(w http.ResponseWriter, r *http.Request) {
+	key, ok := commandKey(w, r)
+	if !ok {
+		return
+	}
+	input, ok := decodeStartOptions(w, r)
+	if !ok {
+		return
+	}
+	if s.bus.RendererStatus() != "healthy" {
+		httpapi.Error(w, 503, "renderer_unavailable")
+		return
+	}
+	mix, _, _ := s.bus.Snapshot()
+	st, err := s.runs.Prepare(s.cfg.Room, mix.Scene, key, input.Empty)
+	if err != nil || st.Phase != broadcast.Preparing && st.Phase != broadcast.Ready {
 		httpapi.Error(w, 409, "occupied")
 		return
 	}
@@ -54,7 +109,14 @@ func (s *Server) mix(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) desk(w http.ResponseWriter, r *http.Request) {
 	m, v, state := s.bus.Snapshot()
-	httpapi.JSON(w, 200, map[string]any{"mix": m, "viewers": v, "record": state, "call": s.call.Load()})
+	result := map[string]any{"mix": m, "viewers": v, "record": state, "call": s.call.Load()}
+	if s.isHost(r) {
+		s.mu.Lock()
+		result["guestActive"] = s.guestID != ""
+		s.mu.Unlock()
+		result["renderer"] = s.bus.RendererStatus()
+	}
+	httpapi.JSON(w, 200, result)
 }
 
 func (s *Server) record(w http.ResponseWriter, r *http.Request) {
@@ -123,10 +185,11 @@ func (s *Server) editRecording(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
-func (s *Server) program(w http.ResponseWriter, r *http.Request) {
+func (s *Server) serveProgram(w http.ResponseWriter, r *http.Request, private bool) {
 	run := r.PathValue("run")
 	st, _, _ := s.runs.Snapshot(s.cfg.Room)
-	if st.Phase != broadcast.Live || st.RunID != run {
+	allowed := st.RunID == run && (st.Phase == broadcast.Live || private && st.Phase == broadcast.Ready)
+	if !allowed {
 		httpapi.Error(w, 404, "offline")
 		return
 	}
@@ -137,6 +200,14 @@ func (s *Server) program(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", typ)
 	w.Write(data)
+}
+
+func (s *Server) program(w http.ResponseWriter, r *http.Request) {
+	s.serveProgram(w, r, false)
+}
+
+func (s *Server) preview(w http.ResponseWriter, r *http.Request) {
+	s.serveProgram(w, r, true)
 }
 
 func (s *Server) presence(w http.ResponseWriter, r *http.Request) {
