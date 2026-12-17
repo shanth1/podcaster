@@ -15,6 +15,8 @@ type Props = {
   canStart: boolean;
   start: (empty?: boolean) => Promise<void>;
   prepare: (empty?: boolean) => Promise<void>;
+  monitor: boolean;
+  setMonitor: (active: boolean) => void;
 };
 
 export function RecordingStatus({ state }: { state?: string }) {
@@ -89,7 +91,16 @@ function failureMessage(code?: string) {
   }
 }
 
-export function Desk({ station, config, blocked, canStart, start, prepare }: Props) {
+export function Desk({
+  station,
+  config,
+  blocked,
+  canStart,
+  start,
+  prepare,
+  monitor,
+  setMonitor,
+}: Props) {
   const { run, desk, offline, execute, updateDesk } = station;
   const phase = run?.phase;
   const live = phase === 'live';
@@ -150,13 +161,32 @@ export function Desk({ station, config, blocked, canStart, start, prepare }: Pro
       {programRun && (
         <>
           <h2>
-            {live
-              ? t('Программа · в эфире · без звука', 'Program · live · muted')
-              : t('Предпросмотр · не в эфире · без звука', 'Preview · private · muted')}
+            {monitor
+              ? t('Контроль программы · звук включён', 'Program monitor · audio on')
+              : live
+                ? t('Программа · в эфире · без звука', 'Program · live · muted')
+                : t('Предпросмотр · не в эфире · без звука', 'Preview · private · muted')}
           </h2>
           <div className="screen">
-            <Program key={programRun} run={programRun} preview />
+            <Program
+              key={programRun}
+              run={programRun}
+              preview
+              muted={!monitor}
+              onMutedChange={(muted) => setMonitor(!muted)}
+            />
           </div>
+          <p className="hint">
+            {monitor
+              ? t(
+                  'Вы слышите именно микс программы с задержкой HLS. Сырой звук собеседника временно выключен. Используйте наушники.',
+                  'You are hearing the actual program mix with HLS delay. Raw partner audio is temporarily muted. Use headphones.'
+                )
+              : t(
+                  'Для проверки громкости включите «Слушать программу». Звук в разделе «Связь» остаётся сырым и не показывает микс.',
+                  'Use Monitor program to check levels. Call audio remains raw and does not represent the mix.'
+                )}
+          </p>
         </>
       )}
       {phase === 'preparing' && (

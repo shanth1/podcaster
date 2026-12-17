@@ -3,9 +3,20 @@ import { useEffect, useRef, useState } from 'react';
 import { viewer, post } from './api';
 import { t } from './language';
 
-export function Program({ run, preview = false }: { run: string; preview?: boolean }) {
+export function Program({
+  run,
+  preview = false,
+  muted: controlledMuted,
+  onMutedChange,
+}: {
+  run: string;
+  preview?: boolean;
+  muted?: boolean;
+  onMutedChange?: (muted: boolean) => void;
+}) {
   const ref = useRef<HTMLVideoElement>(null);
-  const [muted, setMuted] = useState(true);
+  const [internalMuted, setInternalMuted] = useState(true);
+  const muted = controlledMuted ?? internalMuted;
   const [status, setStatus] = useState<
     'loading' | 'playing' | 'blocked' | 'error'
   >('loading');
@@ -137,16 +148,25 @@ export function Program({ run, preview = false }: { run: string; preview?: boole
           {t('Переподключиться', 'Reconnect')}
         </Action>
       )}
-      {viewer && (
+      {(viewer || preview) && (
         <div className="playerButtons">
           <Action
             variant="secondary"
+            aria-pressed={!muted}
             onClick={() => {
-              setMuted(!muted);
+              const next = !muted;
+              if (onMutedChange) onMutedChange(next);
+              else setInternalMuted(next);
               void ref.current?.play().catch(() => setStatus('error'));
             }}
           >
-            {muted ? t('Включить звук', 'Unmute') : t('Выключить звук', 'Mute')}
+            {preview
+              ? muted
+                ? t('Слушать программу', 'Monitor program')
+                : t('Выключить контроль звука', 'Stop audio monitor')
+              : muted
+                ? t('Включить звук', 'Unmute')
+                : t('Выключить звук', 'Mute')}
           </Action>
           <Action
             variant="secondary"

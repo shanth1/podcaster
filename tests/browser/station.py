@@ -3,10 +3,12 @@ import array
 import cmath
 from concurrent.futures import ThreadPoolExecutor
 import http.client
+import json
 import time
 import math
 import os
 import subprocess
+import urllib.request
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
@@ -84,6 +86,49 @@ def check_recording(path):
     blocks = [tones(audio[i:i + 4000]) for i in range(0, len(audio) - 3999, 4000)]
     assert any(a > 500 and b > 500 for a, b in blocks[:6]), blocks
     assert any(a > 500 and b < a / 20 for a, b in blocks[-4:]), blocks
+
+
+def assert_hls_audio(tab, mode):
+    """Measure the actual AAC in a delivered HLS segment, not the recording."""
+    cookies = "; ".join(f"{c['name']}={c['value']}" for c in tab.context.cookies(url))
+    def get(path):
+        request = urllib.request.Request(url + path, headers={"Cookie": cookies})
+        with urllib.request.urlopen(request, timeout=3) as response:
+            return response.read()
+    run = json.loads(get("/api/rooms/studio/broadcast"))["runId"]
+    root = f"/api/program/{run}/"
+    deadline = time.monotonic() + 25
+    last = None
+    while time.monotonic() < deadline:
+        try:
+            playlist = get(root + "index.m3u8").decode().splitlines()
+            name = next(line for line in reversed(playlist) if line.endswith(".ts"))
+            if name != last:
+                last = name
+                pcm = subprocess.check_output([
+                    "ffmpeg", "-v", "error", "-i", "pipe:0", "-ac", "1", "-ar", "8000",
+                    "-f", "s16le", "-",
+                ], input=get(root + name))
+                audio = array.array("h")
+                audio.frombytes(pcm)
+                if len(audio) >= 4000:
+                    sample = audio[-8000:]
+                    levels = [abs(sum(v * cmath.exp(2j * math.pi * f * j / len(sample))
+                                      for j, v in enumerate(sample))) / len(sample)
+                              for f in (440, 880)]
+                    host, guest = levels
+                    valid = host > 100 and (
+                        mode == "muted" and guest < host / 20
+                        or mode == "both" and guest > 100
+                        or mode == "boost" and guest > host * 1.3
+                    )
+                    if valid:
+                        print(f"HLS audio {mode}: 440={host:.1f}, 880={guest:.1f}", flush=True)
+                        return
+        except (OSError, subprocess.SubprocessError, StopIteration):
+            pass
+        time.sleep(.5)
+    raise AssertionError(f"HLS audio did not reach {mode}; last segment {last}")
 
 
 def watch_video(tab):
@@ -227,6 +272,13 @@ def exercise(browser):
     for tab in (guest, host):
         watch_video(tab)
         assert tab.locator('[data-program]').evaluate("v=>v.muted")
+    button(host, "Слушать программу").click()
+    assert not host.locator('[data-program]').evaluate("v=>v.muted")
+    assert host.locator('[data-person="guest"] video').evaluate("v=>v.muted")
+    button(host, "Выключить контроль звука").click()
+    assert host.locator('[data-program]').evaluate("v=>v.muted")
+    assert not host.locator('[data-person="guest"] video').evaluate("v=>v.muted")
+    assert_hls_audio(viewer, "both")
     host.screenshot(path=out / 'studio.png', full_page=True)
     if viewer.locator("aside").count():
         viewer.get_by_placeholder("Сообщение").fill("Есть звук!")
@@ -238,17 +290,24 @@ def exercise(browser):
     assert viewer.evaluate("document.documentElement.scrollWidth<=innerWidth")
     viewer.wait_for_timeout(3000)
     guest_level = host.get_by_role("slider", name="Громкость · Гость")
-    guest_level.press("Home")
+    box = guest_level.bounding_box()
+    host.mouse.move(box["x"] + box["width"] * .6, box["y"] + box["height"] / 2)
+    host.mouse.down()
+    host.mouse.move(box["x"], box["y"] + box["height"] / 2, steps=5)
+    host.mouse.up()
     expect(guest_level).to_have_value("0")
     expect(host.get_by_text("Вне микса · 0%", exact=True)).to_be_visible()
     expect(host.locator('[data-mix]')).to_have_attribute('data-mix','applied')
+    assert_hls_audio(viewer, "muted")
     guest_level.press("End")
     expect(guest_level).to_have_value("200")
     expect(host.locator('[data-mix]')).to_have_attribute('data-mix','applied')
+    assert_hls_audio(viewer, "boost")
     viewer.wait_for_timeout(2000)
     guest_level.press("Home")
     expect(guest_level).to_have_value("0")
     expect(host.locator('[data-mix]')).to_have_attribute('data-mix','applied')
+    assert_hls_audio(viewer, "muted")
     host.locator('.mixer select').select_option('grid')
     expect(host.locator('.mixer select')).to_have_value('grid')
     for _ in range(3):

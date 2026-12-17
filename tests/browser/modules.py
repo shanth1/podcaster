@@ -176,8 +176,13 @@ def review(browser, width, height):
     expect(guest).to_have_value("100")
     assert mix["guest"] == 100
     expect(page.locator(".sl-gauge").last).to_contain_text("100%")
-    guest.press("Home")
+    box = guest.bounding_box()
+    page.mouse.move(box["x"] + box["width"] * .6, box["y"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(box["x"], box["y"] + box["height"] / 2, steps=5)
+    page.mouse.up()
     expect(guest).to_have_value("0")
+    assert mix["guest"] == 0
     expect(page.get_by_text("Вне микса · 0%", exact=True)).to_be_visible()
     if width == 1280:
         # Hold the first tab one revision behind while the second switches scenes.

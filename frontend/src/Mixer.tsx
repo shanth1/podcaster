@@ -30,7 +30,16 @@ function Channel({
         value={draft ?? value}
         disabled={busy}
         format={(v) => v + '%'}
-        onChange={setDraft}
+        onChange={(next) => {
+          // Zero is also the mute command. Send it immediately instead of
+          // depending on a pointer-up/blur event after a touch gesture.
+          if (next === 0 && value !== 0 && !busy) {
+            setDraft(undefined);
+            change(0);
+          } else {
+            setDraft(next);
+          }
+        }}
         onPointerUp={commit}
         onPointerCancel={() => setDraft(undefined)}
         onKeyUp={commit}

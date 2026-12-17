@@ -24,7 +24,10 @@ export default function Call({ station, config, display }: Props) {
     station;
   const call = useCall(desk?.call, setError, !config.access);
   const [muted, setMuted] = useState(false);
+  const [monitorRun, setMonitorRun] = useState<string>();
   const live = run?.phase === 'live';
+  const programAvailable = live || run?.phase === 'ready';
+  const monitoring = programAvailable && monitorRun === run?.runId;
   const publicActive = live || run?.phase === 'starting';
   const active =
     publicActive ||
@@ -118,7 +121,7 @@ export default function Call({ station, config, display }: Props) {
                   key={s.id}
                   source={s}
                   local={s.id === role}
-                  muted={muted}
+                  muted={muted || monitoring}
                 />
               ))
             ) : (
@@ -206,10 +209,16 @@ export default function Call({ station, config, display }: Props) {
                     : t('Включить камеру', 'Enable camera')}
                 </Action>
                 {call.sources.some((s) => s.id !== role) && (
-                  <Action variant="secondary" onClick={() => setMuted(!muted)}>
-                    {muted
-                      ? t('Слышать собеседника', 'Unmute partner')
-                      : t('Заглушить у себя', 'Mute partner locally')}
+                  <Action
+                    variant="secondary"
+                    disabled={monitoring}
+                    onClick={() => setMuted(!muted)}
+                  >
+                    {monitoring
+                      ? t('Сырой звук выключен', 'Raw audio muted')
+                      : muted
+                        ? t('Слышать собеседника', 'Unmute partner')
+                        : t('Заглушить у себя', 'Mute partner locally')}
                   </Action>
                 )}
                 <Action variant="quiet" disabled={busy} onClick={call.leave}>
@@ -280,6 +289,8 @@ export default function Call({ station, config, display }: Props) {
                 canStart={!!call.local}
                 start={start}
                 prepare={prepare}
+                monitor={monitoring}
+                setMonitor={(active) => setMonitorRun(active ? run?.runId : undefined)}
               />
             )}
             {__CHAT__ && allowed && publicActive && run?.runId && (
