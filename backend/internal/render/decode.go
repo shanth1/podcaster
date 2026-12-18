@@ -67,7 +67,7 @@ func decodeVideo(ctx context.Context, t *webrtc.TrackRemote, s *source) {
 			f := &frame{make([]byte, w*h*3/2), w, h}
 			C.copyPixels(img, (*C.uchar)(&f.pixels[0]))
 			s.mu.Lock()
-			if s.cam == t {
+			if s.videoTrack == t {
 				s.picture = f
 				s.lastFrame = time.Now()
 			}
@@ -96,7 +96,7 @@ func audio(ctx context.Context, t *webrtc.TrackRemote, s *source) {
 			continue
 		}
 		s.mu.Lock()
-		if s.mic == t {
+		if s.audioTrack == t {
 			s.samples = append(s.samples, pcm[:n]...)
 			if len(s.samples) > samples*3 {
 				s.samples = s.samples[len(s.samples)-samples*2:]

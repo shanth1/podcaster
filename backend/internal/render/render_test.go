@@ -82,26 +82,26 @@ func TestTrackRemovalIsAddressed(t *testing.T) {
 	var in inputs
 	host, guest := in.participant("host"), in.participant("guest-a")
 	oldCam, newCam, hostMic, guestCam := &webrtc.TrackRemote{}, &webrtc.TrackRemote{}, &webrtc.TrackRemote{}, &webrtc.TrackRemote{}
-	host.cam, host.mic, guest.cam = oldCam, hostMic, guestCam
+	host.videoTrack, host.audioTrack, guest.videoTrack = oldCam, hostMic, guestCam
 	in.removeTrack(video.Camera("guest-a"), oldCam)
-	if guest.cam != guestCam || host.cam != oldCam {
+	if guest.videoTrack != guestCam || host.videoTrack != oldCam {
 		t.Fatal("unsubscribe cleared the wrong participant or track")
 	}
 	in.removeTrack(video.Camera("guest-a"), guestCam)
-	if guest.cam != nil || host.cam != oldCam {
+	if guest.videoTrack != nil || host.videoTrack != oldCam {
 		t.Fatal("guest unsubscribe cleared the wrong participant")
 	}
 	in.removeTrack(video.Camera("host"), oldCam)
-	if host.cam != nil || host.mic != hostMic || guest.cam != nil {
+	if host.videoTrack != nil || host.audioTrack != hostMic || guest.videoTrack != nil {
 		t.Fatal("video unsubscribe cleared another track")
 	}
-	host.cam = newCam
+	host.videoTrack = newCam
 	in.removeTrack(video.Camera("host"), oldCam)
-	if host.cam != newCam {
+	if host.videoTrack != newCam {
 		t.Fatal("stale unsubscribe cleared a replacement track")
 	}
 	in.removeTrack(video.Camera("host"), hostMic)
-	if host.mic != nil || host.cam != newCam {
+	if host.audioTrack != nil || host.videoTrack != newCam {
 		t.Fatal("audio unsubscribe cleared another track")
 	}
 }
@@ -189,7 +189,7 @@ func TestScreenAndCamera(t *testing.T) {
 	var in inputs
 	cam := in.participant("host")
 	screen := in.track(video.Screen("host"))
-	screen.cam = &webrtc.TrackRemote{}
+	screen.videoTrack = &webrtc.TrackRemote{}
 	cam.lastFrame = time.Now()
 	cam.picture = &frame{bytes.Repeat([]byte{80}, 24), 4, 4}
 	screen.picture = &frame{bytes.Repeat([]byte{200}, 48), 8, 4}
@@ -209,9 +209,44 @@ func TestScreenAndCamera(t *testing.T) {
 	if original.Panels[0].Height != 720 {
 		t.Fatal("mutated catalog")
 	}
-	in.removeTrack(video.Screen("host"), screen.cam)
+	in.removeTrack(video.Screen("host"), screen.videoTrack)
 	frames, _ = in.snapshot(pcm, job)
 	if frames[0] != nil || frames[1] != cam.picture {
 		t.Fatal("wrong track removed")
 	}
+}
+
+func TestIndependentScreenAudio(t *testing.T) {
+	var in inputs
+	const owner = "guest-a"
+	voice, screen := in.participant(owner), in.track(video.Screen(owner))
+	screen.videoTrack = &webrtc.TrackRemote{}
+	gain := int32(100)
+	level := &wire.ParticipantLevel{Identity: owner, Gain: 100, ScreenGain: &gain}
+	block := make([]byte, samples*2)
+	check := func(want int16) {
+		t.Helper()
+		for range samples {
+			voice.samples = append(voice.samples, 1000)
+			screen.samples = append(screen.samples, 4000)
+		}
+		in.snapshot(block, &wire.Job{Levels: []*wire.ParticipantLevel{level}})
+		if got := int16(binary.LittleEndian.Uint16(block[len(block)-2:])); got != want {
+			t.Fatalf("got %d want %d", got, want)
+		}
+	}
+	check(5000)
+	level.Gain = 0
+	check(4000)
+	gain = 50
+	check(1000)
+	gain = 0
+	level.Gain = 100
+	check(1000)
+	level.ScreenGain = nil
+	check(1000)
+	gain = 100
+	level.ScreenGain = &gain
+	in.removeTrack(video.Screen(owner), screen.videoTrack)
+	check(1000)
 }

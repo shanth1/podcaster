@@ -157,7 +157,7 @@ func (s *Server) joinGuest(w http.ResponseWriter, r *http.Request) {
 
 // The RPC runs outside the mutation lock. Never apply observations to a
 // different call, or interpret a transient API failure as everyone leaving.
-func (s *Server) MonitorSources(ctx context.Context, publishers func(string) ([]video.Source, error)) {
+func (s *Server) MonitorSources(ctx context.Context, publishers func(string) (video.Publications, error)) {
 	tick := time.NewTicker(600 * time.Millisecond)
 	defer tick.Stop()
 	for {

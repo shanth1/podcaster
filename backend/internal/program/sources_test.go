@@ -16,7 +16,7 @@ func TestSourceOwnershipAndOrder(t *testing.T) {
 	host, a, z := video.Camera("host"), video.Camera("guest-a"), video.Camera("guest-z")
 	share := video.Screen("guest-a")
 	publications := []video.Source{a, share, host, a, video.Camera("guest-fake")}
-	b.SyncSources(publications)
+	b.SyncSources(video.Publications{Slots: publications})
 	m, _, _ := b.Snapshot()
 	if m.Scene != "auto" || !slices.Equal(m.Sources, []video.Source{host, a, share}) {
 		t.Fatal(m)
@@ -33,28 +33,28 @@ func TestSourceOwnershipAndOrder(t *testing.T) {
 		t.Fatal("revision check failed")
 	}
 	m.Sources[0] = host
-	b.SyncSources(publications)
+	b.SyncSources(video.Publications{Slots: publications})
 	after, _, _ := b.Snapshot()
 	if after.Sources[0] != share || after.Revision != m.Revision+1 {
 		t.Fatal(after)
 	}
-	b.SyncSources(append(publications, z))
+	b.SyncSources(video.Publications{Slots: append(publications, z)})
 	after, _, _ = b.Snapshot()
 	if !slices.Equal(after.Sources, []video.Source{share, host, a, z}) {
 		t.Fatal(after)
 	}
 	b.current = &session{id: "test", lease: "lease"}
-	job, _ := b.Poll(t.Context(), &wire.Worker{Protocol: 2, Id: "cpu"})
+	job, _ := b.Poll(t.Context(), &wire.Worker{Protocol: wire.Protocol, Id: "cpu"})
 	if len(job.Sources) != 4 || job.Sources[0].Kind != "screen" || job.Sources[0].Owner != "guest-a" || len(job.Levels) != 3 || job.Effect != "mono" {
 		t.Fatal(job)
 	}
 	b.RemoveParticipant("guest-a")
-	b.SyncSources(append(publications, z))
+	b.SyncSources(video.Publications{Slots: append(publications, z)})
 	after, _, _ = b.Snapshot()
 	if !slices.Equal(after.Sources, []video.Source{host, z}) {
 		t.Fatal("kicked guest returned", after)
 	}
-	b.SyncSources([]video.Source{host})
+	b.SyncSources(video.Publications{Slots: []video.Source{host}})
 	after, _, _ = b.Snapshot()
 	if len(after.Sources) != 1 || after.Levels["guest-z"] != 100 {
 		t.Fatal("leave revoked membership or kept slot", after)
@@ -67,14 +67,14 @@ func TestWorkerSelection(t *testing.T) {
 			b := New("", "", t.TempDir(), func() (string, error) { return "token", nil })
 			now := time.Now()
 			b.now = func() time.Time { return now }
-			mac := &wire.Worker{Id: "mac", Protocol: 2, Gpu: true}
-			vps := &wire.Worker{Id: "vps", Protocol: 2, Server: true}
+			mac := &wire.Worker{Id: "mac", Protocol: wire.Protocol, Gpu: true}
+			vps := &wire.Worker{Id: "vps", Protocol: wire.Protocol, Server: true}
 			m, _, _ := b.Snapshot()
 			m.Engine = mode
 			if !b.Configure(m) {
 				t.Fatal(mode)
 			}
-			b.Poll(t.Context(), &wire.Worker{Id: "old"})
+			b.Poll(t.Context(), &wire.Worker{Id: "old", Protocol: 2})
 			if b.RendererStatus() != "unknown" {
 				t.Fatal("incompatible worker")
 			}
@@ -116,9 +116,9 @@ func TestServerWithoutExternalWorker(t *testing.T) {
 	b := New("", "", t.TempDir(), func() (string, error) { return "token", nil })
 	now := time.Now()
 	b.now = func() time.Time { return now }
-	b.Poll(t.Context(), &wire.Worker{Protocol: 2, Id: "mac", Gpu: true})
+	b.Poll(t.Context(), &wire.Worker{Protocol: wire.Protocol, Id: "mac", Gpu: true})
 	now = now.Add(3 * time.Second)
-	server := &wire.Worker{Protocol: 2, Id: "vps", Server: true}
+	server := &wire.Worker{Protocol: wire.Protocol, Id: "vps", Server: true}
 	b.Poll(t.Context(), server)
 	if _, got := b.Renderers(); got != (Engines{Server: true}) {
 		t.Fatal(got)
@@ -151,5 +151,59 @@ func TestAutoTarget(t *testing.T) {
 		if target := e.target("auto", true); target != "gpu" {
 			t.Fatal("GPU-only scene routed to", target)
 		}
+	}
+}
+
+func TestScreenChannelFollowsItsPublication(t *testing.T) {
+	b := New("", "", "", func() (string, error) { return "token", nil })
+	const id = "guest-a"
+	b.EnsureParticipant(id)
+	obs := video.Publications{Slots: []video.Source{video.Camera(id)}, ScreenAudio: []string{id, "host", "guest-fake"}}
+	b.SyncSources(obs)
+	before, _, _ := b.Snapshot()
+	if len(before.ScreenLevels) != 0 {
+		t.Fatal("orphan screen audio")
+	}
+	obs.Slots = append(obs.Slots, video.Screen(id))
+	b.SyncSources(obs)
+	m, _, _ := b.Snapshot()
+	if len(m.ScreenLevels) != 1 || m.ScreenLevels[id] != 100 || b.Configure(before) {
+		t.Fatal(m)
+	}
+	for _, bad := range []map[string]int32{nil, {"host": 10}, {id: -1}, {id: 201}} {
+		invalid := m
+		invalid.ScreenLevels = bad
+		if b.Configure(invalid) {
+			t.Fatal("invalid screen level", bad)
+		}
+	}
+	m.ScreenLevels[id] = 0
+	if !b.Configure(m) {
+		t.Fatal("screen mute rejected")
+	}
+	m.ScreenLevels[id] = 123
+	b.SyncSources(obs)
+	after, _, _ := b.Snapshot()
+	if after.ScreenLevels[id] != 0 || after.Levels[id] != 100 || after.Revision != m.Revision+1 {
+		t.Fatal(after)
+	}
+	b.current = &session{id: "test"}
+	job, _ := b.Poll(t.Context(), &wire.Worker{Protocol: wire.Protocol, Id: "worker"})
+	if job.Levels[0].ScreenGain != nil || job.Levels[1].ScreenGain == nil || *job.Levels[1].ScreenGain != 0 {
+		t.Fatal(job)
+	}
+	obs.ScreenAudio = nil
+	b.SyncSources(obs)
+	silent, _, _ := b.Snapshot()
+	if len(silent.ScreenLevels) != 0 || len(silent.Sources) != 2 || b.Configure(after) {
+		t.Fatal(silent)
+	}
+	obs.ScreenAudio = []string{id}
+	b.SyncSources(obs)
+	b.RemoveParticipant(id)
+	b.SyncSources(obs)
+	removed, _, _ := b.Snapshot()
+	if len(removed.ScreenLevels) != 0 || len(removed.Sources) != 0 {
+		t.Fatal(removed)
 	}
 }

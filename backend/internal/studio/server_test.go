@@ -183,7 +183,7 @@ func TestStudioLifecycle(t *testing.T) {
 		}
 	}
 	post("/api/studio/start", "", host, 503)
-	if _, err := s.bus.Poll(t.Context(), &wire.Worker{Protocol: 2, Id: "test-worker"}); err != nil {
+	if _, err := s.bus.Poll(t.Context(), &wire.Worker{Protocol: wire.Protocol, Id: "test-worker"}); err != nil {
 		t.Fatal(err)
 	}
 	st := decodeResponse[struct{ RunID string }](t, post("/api/studio/start", "", host, 202))
@@ -256,7 +256,7 @@ func TestPreviewAccessAndChatRuns(t *testing.T) {
 		return apiRequest(t, s, method, path, body, cookie, want)
 	}
 	host := hostCookie(t, s, "host")
-	if _, err := s.bus.Poll(t.Context(), &wire.Worker{Protocol: 2, Id: "worker"}); err != nil {
+	if _, err := s.bus.Poll(t.Context(), &wire.Worker{Protocol: wire.Protocol, Id: "worker"}); err != nil {
 		t.Fatal(err)
 	}
 	st := decodeResponse[struct {
@@ -265,7 +265,7 @@ func TestPreviewAccessAndChatRuns(t *testing.T) {
 	var job *wire.Job
 	var err error
 	for range 500 {
-		job, err = s.bus.Poll(t.Context(), &wire.Worker{Protocol: 2, Id: "worker"})
+		job, err = s.bus.Poll(t.Context(), &wire.Worker{Protocol: wire.Protocol, Id: "worker"})
 		if err == nil && job.Id == st.RunID {
 			break
 		}

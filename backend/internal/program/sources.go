@@ -1,6 +1,7 @@
 package program
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
@@ -9,13 +10,25 @@ import (
 
 // Keep existing positions, append new publications deterministically, and
 // ignore late observations of a membership already removed by the host.
-func (b *Bus) SyncSources(present []video.Source) {
+func (b *Bus) SyncSources(present video.Publications) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	available := make(map[video.Source]bool)
-	for _, src := range present {
+	for _, src := range present.Slots {
 		if _, allowed := b.mix.Levels[src.Owner]; allowed && src.Valid() {
 			available[src] = true
+		}
+	}
+	// Only a matching, authorized screen can enable its audio. Forget
+	// the gain when sharing ends, even if the microphone stays connected.
+	levels := make(map[string]int32)
+	for _, owner := range present.ScreenAudio {
+		if available[video.Screen(owner)] {
+			gain, ok := b.mix.ScreenLevels[owner]
+			if !ok {
+				gain = 100
+			}
+			levels[owner] = gain
 		}
 	}
 	next := make([]video.Source, 0, len(available))
@@ -41,7 +54,8 @@ func (b *Bus) SyncSources(present []video.Source) {
 		}
 		return strings.Compare(a.Owner, b.Owner)
 	})
-	if !slices.Equal(next, b.mix.Sources) {
+	if !slices.Equal(next, b.mix.Sources) || !maps.Equal(levels, b.mix.ScreenLevels) {
+		b.mix.ScreenLevels = levels
 		b.mix.Sources = next
 		b.mix.Revision++
 	}

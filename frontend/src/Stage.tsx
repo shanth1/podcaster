@@ -126,7 +126,10 @@ export function Tile({
           {name}
           {local ? t(' · Вы', ' · You') : ''}
         </b>
-        {!source.screen && source.micMuted && (
+        {source.screen && !source.audioMuted && (
+          <small>{t('Со звуком', 'With audio')}</small>
+        )}
+        {!source.screen && source.audioMuted && (
           <small
             role="img"
             aria-label={t('Микрофон выключен', 'Microphone off')}
@@ -138,11 +141,15 @@ export function Tile({
           <small role="status">! {t('Слабая связь', 'Weak connection')}</small>
         )}
         {local &&
-          !source.micMuted &&
+          !source.audioMuted &&
           source.stream.getAudioTracks().length > 0 && (
             <AudioLevel
               stream={source.stream}
-              label={t('Вход микрофона', 'Microphone input')}
+              label={
+                source.screen
+                  ? t('Звук экрана', 'Screen audio')
+                  : t('Вход микрофона', 'Microphone input')
+              }
             />
           )}
       </span>

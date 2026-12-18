@@ -19,12 +19,12 @@ import (
 const samples = 48000 / fps
 
 type source struct {
-	mu                   sync.Mutex
-	cam, mic             *webrtc.TrackRemote
-	lastFrame, lastAudio time.Time
-	samples              []int16
-	picture              *frame
-	gain                 float64
+	mu                     sync.Mutex
+	videoTrack, audioTrack *webrtc.TrackRemote
+	lastFrame, lastAudio   time.Time
+	samples                []int16
+	picture                *frame
+	gain                   float64
 }
 
 type inputs struct {
@@ -55,22 +55,24 @@ func (in *inputs) track(slot video.Source) *source {
 	return in.sources[slot]
 }
 
-func publicationSlot(owner string, pub *lksdk.RemoteTrackPublication) video.Source {
-	if pub.Source() == livekit.TrackSource_SCREEN_SHARE {
+func publicationSlot(owner string, source livekit.TrackSource, kind webrtc.RTPCodecType) video.Source {
+	switch {
+	case source == livekit.TrackSource_SCREEN_SHARE && kind == webrtc.RTPCodecTypeVideo,
+		source == livekit.TrackSource_SCREEN_SHARE_AUDIO && kind == webrtc.RTPCodecTypeAudio:
 		return video.Screen(owner)
+	case source == livekit.TrackSource_CAMERA && kind == webrtc.RTPCodecTypeVideo,
+		source == livekit.TrackSource_MICROPHONE && kind == webrtc.RTPCodecTypeAudio:
+		return video.Camera(owner)
+	default:
+		return video.Source{}
 	}
-	return video.Camera(owner)
 }
 
 func (in *inputs) callbacks(ctx context.Context, cancel context.CancelFunc) *lksdk.RoomCallback {
 	cb := lksdk.NewRoomCallback()
 	cb.OnDisconnected = cancel
 	cb.OnTrackSubscribed = func(t *webrtc.TrackRemote, pub *lksdk.RemoteTrackPublication, p *lksdk.RemoteParticipant) {
-		screen := pub.Source() == livekit.TrackSource_SCREEN_SHARE
-		if (t.Kind() == webrtc.RTPCodecTypeVideo && !screen && pub.Source() != livekit.TrackSource_CAMERA) || (t.Kind() == webrtc.RTPCodecTypeAudio && pub.Source() != livekit.TrackSource_MICROPHONE) {
-			return
-		}
-		s := in.track(publicationSlot(p.Identity(), pub))
+		s := in.track(publicationSlot(p.Identity(), pub.Source(), t.Kind()))
 		if s == nil {
 			return
 		}
@@ -78,17 +80,19 @@ func (in *inputs) callbacks(ctx context.Context, cancel context.CancelFunc) *lks
 		defer s.mu.Unlock()
 		switch strings.ToLower(t.Codec().MimeType) {
 		case "video/vp8":
-			s.cam = t
+			s.videoTrack = t
 			s.picture = nil
 			go decodeVideo(ctx, t, s)
 		case "audio/opus":
-			s.mic = t
+			s.audioTrack = t
+			s.gain = 0
+			s.lastAudio = time.Time{}
 			s.samples = nil
 			go audio(ctx, t, s)
 		}
 	}
 	cb.OnTrackUnsubscribed = func(t *webrtc.TrackRemote, pub *lksdk.RemoteTrackPublication, p *lksdk.RemoteParticipant) {
-		in.removeTrack(publicationSlot(p.Identity(), pub), t)
+		in.removeTrack(publicationSlot(p.Identity(), pub.Source(), t.Kind()), t)
 	}
 	return cb
 }
@@ -101,13 +105,13 @@ func (in *inputs) removeTrack(slot video.Source, t *webrtc.TrackRemote) {
 		return
 	}
 	s.mu.Lock()
-	if s.cam == t {
-		s.cam = nil
+	if s.videoTrack == t {
+		s.videoTrack = nil
 		s.lastFrame = time.Time{}
 		s.picture = nil
 	}
-	if s.mic == t {
-		s.mic = nil
+	if s.audioTrack == t {
+		s.audioTrack = nil
 		s.lastAudio = time.Time{}
 		s.samples = nil
 	}
@@ -162,23 +166,24 @@ func (in *inputs) snapshot(pcm []byte, job *wire.Job) ([]*frame, bool) {
 	}
 	var acc [samples]float64
 	for _, level := range job.Levels {
-		s := in.sources[video.Camera(level.Identity)]
-		if s == nil {
-			continue
+		if s := in.sources[video.Camera(level.Identity)]; s != nil {
+			s.mu.Lock()
+			active = active || time.Since(s.lastAudio) < 3*time.Second
+			s.mixAudio(&acc, level.Gain)
+			s.mu.Unlock()
 		}
-		s.mu.Lock()
-		active = active || time.Since(s.lastAudio) < 3*time.Second
-		// A quadratic perceptual curve keeps 100% at unity, gives 200%
-		// +12 dB (4x amplitude), and makes low slider positions useful.
-		gain := math.Pow(float64(level.Gain)/100, 2)
-		n := min(samples, len(s.samples))
-		for j, v := range s.samples[:n] {
-			factor := min(1, float64(j)/240)
-			acc[j] += float64(v) * (s.gain + (gain-s.gain)*factor)
+		if s := in.sources[video.Screen(level.Identity)]; s != nil {
+			s.mu.Lock()
+			// Screen audio must stop with the video even if unsubscribe
+			// notifications arrive in reverse order or the job is one poll behind.
+			if level.ScreenGain != nil && s.videoTrack != nil {
+				s.mixAudio(&acc, *level.ScreenGain)
+			} else {
+				s.samples = nil
+				s.gain = 0
+			}
+			s.mu.Unlock()
 		}
-		s.gain = gain
-		s.samples = s.samples[n:]
-		s.mu.Unlock()
 	}
 	for i, v := range acc {
 		if math.Abs(v) > 26000 {
@@ -187,4 +192,18 @@ func (in *inputs) snapshot(pcm []byte, job *wire.Job) ([]*frame, bool) {
 		binary.LittleEndian.PutUint16(pcm[2*i:], uint16(int16(v)))
 	}
 	return pictures, active
+}
+
+// Caller holds s.mu. Consume even muted inputs to avoid replay on unmute.
+func (s *source) mixAudio(acc *[samples]float64, percent int32) {
+	// A quadratic perceptual curve keeps 100% at unity, gives 200%
+	// +12 dB (4x amplitude), and makes low slider positions useful.
+	gain := math.Pow(float64(percent)/100, 2)
+	n := min(samples, len(s.samples))
+	for j, v := range s.samples[:n] {
+		factor := min(1, float64(j)/240)
+		acc[j] += float64(v) * (s.gain + (gain-s.gain)*factor)
+	}
+	s.gain = gain
+	s.samples = s.samples[n:]
 }

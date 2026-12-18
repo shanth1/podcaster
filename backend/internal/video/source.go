@@ -14,3 +14,10 @@ func Screen(owner string) Source { return Source{owner, "screen"} }
 func (v Source) Valid() bool {
 	return v.Kind == "camera" || v.Kind == "screen"
 }
+
+// Publications is one observation of a call. Screen audio is attached to
+// the owner's screen slot and never occupies a separate position.
+type Publications struct {
+	Slots       []Source
+	ScreenAudio []string
+}

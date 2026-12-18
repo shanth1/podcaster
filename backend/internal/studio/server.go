@@ -17,6 +17,7 @@ import (
 	"github.com/shanth1/podcaster/station/internal/program"
 	"github.com/shanth1/podcaster/station/internal/room"
 	"github.com/shanth1/podcaster/station/internal/scenes"
+	"github.com/shanth1/podcaster/station/internal/video"
 )
 
 type Media interface {
@@ -469,7 +470,7 @@ func (s *Server) closeCall(w http.ResponseWriter, r *http.Request) {
 		s.bus.RemoveParticipant(guest.Identity)
 	}
 	s.mu.Lock()
-	s.bus.SyncSources(nil)
+	s.bus.SyncSources(video.Publications{})
 	s.sourceLease = make(map[string]hostSource)
 	s.mu.Unlock()
 	s.changes.Unlock()

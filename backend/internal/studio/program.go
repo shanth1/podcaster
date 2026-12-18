@@ -140,6 +140,7 @@ func (s *Server) desk(w http.ResponseWriter, r *http.Request) {
 	} else {
 		// Screen presence and rendering choices belong to the private desk.
 		m.Sources = []video.Source{}
+		m.ScreenLevels = nil
 		m.Engine, m.Actual = "", ""
 		result["mix"] = m
 	}

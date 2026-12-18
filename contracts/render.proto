@@ -19,6 +19,8 @@ message VideoSource {
 message ParticipantLevel {
   string identity = 1;
   int32 gain = 2;
+  // Present only when this publisher has both a screen and screen audio.
+  optional int32 screen_gain = 3;
 }
 message Job {
   string id = 1;

@@ -1,5 +1,5 @@
 import { engineLabel } from './engineLabel';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { names } from './roles';
 import type { Desk, Config, Mix } from './api';
 import { t } from './language';
@@ -132,16 +132,31 @@ export function Mixer({
                 : names.guest +
                   ' ' +
                   (participant?.name || identity.slice(6, 10).toUpperCase());
+            const screenLevel = m.screenLevels?.[identity];
             return (
-              <Channel
-                key={identity}
-                name={name}
-                value={m.levels[identity]}
-                change={(value) =>
-                  update({ ...m, levels: { ...m.levels, [identity]: value } })
-                }
-                busy={busy}
-              />
+              <Fragment key={identity}>
+                <Channel
+                  name={name}
+                  value={m.levels[identity]}
+                  change={(value) =>
+                    update({ ...m, levels: { ...m.levels, [identity]: value } })
+                  }
+                  busy={busy}
+                />
+                {screenLevel !== undefined && (
+                  <Channel
+                    name={t('Экран · ', 'Screen · ') + name}
+                    value={screenLevel}
+                    change={(value) =>
+                      update({
+                        ...m,
+                        screenLevels: { ...m.screenLevels, [identity]: value },
+                      })
+                    }
+                    busy={busy}
+                  />
+                )}
+              </Fragment>
             );
           })}
       </div>

@@ -1,3 +1,4 @@
+import { useScreenShare } from './useScreenShare';
 import { host } from './roles';
 import { useEffect, useReducer, useRef, useState, useEffectEvent } from 'react';
 import { guestHeaders, post, type Participant, type Ticket } from './api';
@@ -27,8 +28,6 @@ export function useCall(
   });
   const [lifecycle, dispatch] = useReducer(reduceLifecycle, initialLifecycle);
   const [local, setLocal] = useState<MediaStream | null>(null);
-  const [screen, setScreen] = useState<MediaStream | null>(null);
-  const display = useRef<MediaStream | null>(null);
   const [stage, setStage] = useState(emptyStage);
   const mic = !!local?.getAudioTracks()[0]?.enabled;
   const camera = !!local?.getVideoTracks()[0]?.enabled;
@@ -41,6 +40,7 @@ export function useCall(
   const session = useRef<Session | null>(null);
   const sourceClient = useRef(crypto.randomUUID());
   const sourceOwned = useRef(false);
+  const share = useScreenShare(session);
   const sourceJoined = useRef(false);
   const previousMember = useRef(membership?.id);
   const identity = host ? 'host' : membership?.identity || 'local';
@@ -51,19 +51,19 @@ export function useCall(
       role: host ? 'host' : 'guest',
       stream: local,
       local: true,
-      micMuted: !mic,
+      audioMuted: !mic,
       cameraMuted: !camera,
       quality: 'unknown',
     });
 
-  if (screen)
+  if (share.screen)
     sources.splice(1, 0, {
       id: identity + '/screen',
       screen: true,
       role: host ? 'host' : 'guest',
       local: true,
-      stream: screen,
-      micMuted: true,
+      stream: share.screen,
+      audioMuted: !share.audioEnabled,
       cameraMuted: false,
       quality: 'unknown',
     });
@@ -96,9 +96,7 @@ export function useCall(
     pendingTracks.current.clear();
     setBusy(false);
     sourceJoined.current = false;
-    release(display.current);
-    display.current = null;
-    setScreen(null);
+    share.releaseCapture();
     session.current?.close();
     session.current = null;
     setStage(emptyStage);
@@ -269,7 +267,7 @@ export function useCall(
         const left = stream
           .getTracks()
           .filter((item) => item.readyState === 'live');
-        if (left.length || display.current) attach(new MediaStream(left));
+        if (left.length || share.active()) attach(new MediaStream(left));
         else leave();
         error(
           inputName(track.kind as Input) +
@@ -407,72 +405,9 @@ export function useCall(
     await session.current?.unpublish(old);
     old.stop();
     if (devices.current === local) {
-      if (local.getAudioTracks().length || display.current)
+      if (local.getAudioTracks().length || share.active())
         attach(new MediaStream(local.getAudioTracks()));
       else leave();
-    }
-  }
-
-  async function stopScreen(stream: MediaStream) {
-    if (display.current !== stream) return;
-    display.current = null;
-    setScreen(null);
-    const track = stream.getVideoTracks()[0];
-    track.onended = null;
-    release(stream);
-    await session.current?.unpublish(track);
-  }
-
-  async function toggleScreen() {
-    if (display.current) return stopScreen(display.current);
-    const current = session.current;
-    if (!current || lifecycle.phase !== 'connected' || !sourceOwned.current)
-      return;
-    let stream: MediaStream;
-    try {
-      stream = await navigator.mediaDevices.getDisplayMedia({
-        video: {
-          width: { max: 1920 },
-          height: { max: 1080 },
-          frameRate: { max: 15 },
-        },
-        audio: false,
-      });
-    } catch {
-      throw new Error(
-        t(
-          'Экран не выбран. Повторите и разрешите показ окна или вкладки.',
-          'No screen selected. Try again and allow sharing a window or tab.'
-        )
-      );
-    }
-    const track = stream.getVideoTracks()[0];
-    if (current !== session.current || !track || track.readyState !== 'live') {
-      release(stream);
-      return;
-    }
-    display.current = stream;
-    track.onended = () => void stopScreen(stream).catch(() => {});
-    try {
-      await current.shareScreen(track);
-      if (
-        current !== session.current ||
-        display.current !== stream ||
-        track.readyState !== 'live'
-      ) {
-        release(stream);
-        await current.unpublish(track);
-        return;
-      }
-      setScreen(stream);
-    } catch {
-      await stopScreen(stream).catch(() => {});
-      throw new Error(
-        t(
-          'Не удалось передать экран. Попробуйте ещё раз.',
-          'Could not share the screen. Try again.'
-        )
-      );
     }
   }
 
@@ -500,8 +435,18 @@ export function useCall(
     mic,
     camera,
     canShare: typeof navigator.mediaDevices?.getDisplayMedia === 'function',
-    sharingScreen: !!screen,
-    toggleScreen: () => runDevice(toggleScreen),
+    sharingScreen: !!share.screen,
+    requestScreenAudio: share.requestScreenAudio,
+    screenAudio: share.audioEnabled,
+    toggleScreenAudio: () => runDevice(share.toggleAudio),
+    toggleScreen: () =>
+      runDevice(async () => {
+        if (
+          share.active() ||
+          (lifecycle.phase === 'connected' && sourceOwned.current)
+        )
+          await share.toggleScreen();
+      }),
     toggleMic: () => runDevice(toggleMic),
     toggleCamera: () => runDevice(toggleCamera),
     busy,

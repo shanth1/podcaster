@@ -26,7 +26,7 @@ export type Source = {
   screen?: boolean;
   stream: MediaStream;
   local?: boolean;
-  micMuted: boolean;
+  audioMuted: boolean;
   cameraMuted: boolean;
   quality: ConnectionQuality | 'unknown';
 };
@@ -99,62 +99,49 @@ export class Session {
       const role = participantRole(peer.identity);
       if (!role) continue;
       const all = [...peer.trackPublications.values()];
-      const desktop = all.find(
-        (pub) =>
-          pub.source === Track.Source.ScreenShare && pub.track && !pub.isMuted
-      );
-      if (desktop?.track) {
-        const id = peer.identity + '/screen';
-        const track = desktop.track.mediaStreamTrack;
-        const prior = this.sources.find((source) => source.id === id);
+      // Each slot pairs only tracks of the same kind from the same
+      // participant. Audio alone must never create a second screen tile.
+      for (const screen of [false, true]) {
+        const video = all.find(
+          (pub) =>
+            pub.source ===
+              (screen ? Track.Source.ScreenShare : Track.Source.Camera) &&
+            pub.kind === Track.Kind.Video &&
+            pub.track
+        );
+        const audio = all.find(
+          (pub) =>
+            pub.source ===
+              (screen
+                ? Track.Source.ScreenShareAudio
+                : Track.Source.Microphone) &&
+            pub.kind === Track.Kind.Audio &&
+            pub.track
+        );
+        if (screen && (!video || video.isMuted)) continue;
+        const id = peer.identity + (screen ? '/screen' : '');
+        const tracks = [video, audio].flatMap((pub) =>
+          pub?.track ? [pub.track.mediaStreamTrack] : []
+        );
+        const previous = this.sources.find(
+          (source) => source.id === id
+        )?.stream;
+        const attached = previous?.getTracks();
         sources.push({
           id,
           role,
-          screen: true,
+          screen: screen || undefined,
           stream:
-            prior?.stream.getVideoTracks()[0] === track
-              ? prior.stream
-              : new MediaStream([track]),
-          micMuted: true,
-          cameraMuted: false,
+            previous &&
+            attached?.length === tracks.length &&
+            tracks.every((track) => attached.includes(track))
+              ? previous
+              : new MediaStream(tracks),
+          audioMuted: !audio || audio.isMuted,
+          cameraMuted: !video || video.isMuted,
           quality: peer.connectionQuality || 'unknown',
         });
       }
-      const publications = all.filter(
-        (pub) =>
-          pub.source === Track.Source.Camera ||
-          pub.source === Track.Source.Microphone
-      );
-      const tracks = publications.flatMap((publication) =>
-        publication.track ? [publication.track.mediaStreamTrack] : []
-      );
-      const audio = publications.find(
-        (publication) => publication.kind === Track.Kind.Audio
-      );
-      const video = publications.find(
-        (publication) => publication.kind === Track.Kind.Video
-      );
-      const next: Source = {
-        id: peer.identity,
-        role,
-        stream: new MediaStream(tracks),
-        micMuted: !audio || audio.isMuted,
-        cameraMuted: !video || video.isMuted,
-        quality: peer.connectionQuality || 'unknown',
-      };
-      const previous = this.sources.find(
-        (source) => source.id === peer.identity
-      );
-      const attached = previous?.stream.getTracks();
-      if (
-        previous &&
-        attached?.length === tracks.length &&
-        tracks.every((track) => attached.includes(track))
-      ) {
-        next.stream = previous.stream;
-      }
-      // Participants remain visible with both devices muted.
-      sources.push(next);
     }
     sources.sort((a, b) =>
       a.role === b.role ? a.id.localeCompare(b.id) : a.role === 'host' ? -1 : 1
@@ -183,6 +170,13 @@ export class Session {
     this.refresh();
   }
   async shareScreen(track: MediaStreamTrack) {
+    if (track.kind === 'audio') {
+      await this.room.localParticipant.publishTrack(track, {
+        source: Track.Source.ScreenShareAudio,
+        dtx: false,
+      });
+      return;
+    }
     await this.room.localParticipant.publishTrack(track, {
       source: Track.Source.ScreenShare,
       videoCodec: 'vp8',

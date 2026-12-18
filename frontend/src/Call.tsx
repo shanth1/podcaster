@@ -1,3 +1,4 @@
+import { ScreenSound } from './ScreenSound';
 import { useState } from 'react';
 import { host } from './roles';
 import type { Config } from './api';
@@ -481,19 +482,7 @@ export default function Call({ station, config, display }: Props) {
                 </>
               )}
             </Cluster>
-            {call.joined && call.canShare && (
-              <p className="hint" role="status">
-                {call.sharingScreen
-                  ? t(
-                      'Экран виден участникам. Системный звук не передаётся.',
-                      'Your screen is visible to participants. System audio is off.'
-                    )
-                  : t(
-                      'Показ экрана может сразу попасть в эфир и запись. Выберите только нужное окно.',
-                      'Your screen may go directly on air and into the recording. Share only the window you need.'
-                    )}
-              </p>
-            )}
+            {call.joined && call.canShare && <ScreenSound call={call} />}
             {!call.sourceBusy && (
               <DevicePanel
                 stream={call.local}

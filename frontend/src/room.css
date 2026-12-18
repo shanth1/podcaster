@@ -424,3 +424,19 @@
   border-radius: 6px;
   padding: 12px 16px;
 }
+.room .screen-sound label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  width: fit-content;
+  cursor: pointer;
+}
+.room .screen-sound input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  min-height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}

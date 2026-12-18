@@ -66,7 +66,7 @@ func main() {
 
 func serve(ctx context.Context, client wire.RenderClient) error {
 	_, gpuErr := exec.LookPath(os.Getenv("BEVY_RENDERER"))
-	worker := &wire.Worker{Id: rand.Text(), Protocol: 2, Gpu: gpuErr == nil, Server: os.Getenv("SERVER_WORKER") == "1"}
+	worker := &wire.Worker{Id: rand.Text(), Protocol: wire.Protocol, Gpu: gpuErr == nil, Server: os.Getenv("SERVER_WORKER") == "1"}
 	signalURL := os.Getenv("WORKER_SIGNAL_URL")
 	var current atomic.Pointer[wire.Job]
 	var cancel context.CancelFunc

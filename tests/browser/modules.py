@@ -27,6 +27,7 @@ def review(browser, width, height):
                           dict(id="cube", name="Орбита", en="Orbit"),
                           dict(id="gpu-only", name="Свет", en="Light", gpuOnly=True)])
     mix = dict(scene="grid", engine="auto", effect="", actual="", sources=[dict(owner="host",kind="camera"),dict(owner="guest-test",kind="screen")], revision=1, applied=1, levels={"host":100,"guest-test":95})
+    mix["screenLevels"] = {"guest-test": 75}
     sharing = dict(call=dict(id='1',revision=1,invitations=[],guests=[],capacity=8), viewers=dict(mode='code',revision=1,sessions=0))
     desk = dict(mix=mix, viewers=0, record="", call="1", renderer="healthy", sharing=sharing)
     desk['layouts'] = {name:[dict(Source=i,X=i*640,Y=0,Width=640,Height=720,Cube=name=='cube' and i==0) for i in range(2)] for name in ['grid','cube']}
@@ -205,6 +206,11 @@ def review(browser, width, height):
     button("Доступ зрителей · По коду").click()
     guest = page.get_by_role("slider", name="Усиление в программе · Гость")
     expect(guest).to_be_enabled()
+    screen = page.get_by_role("slider", name="Усиление в программе · Экран")
+    expect(screen).to_have_value("75")
+    screen.press("Home")
+    expect(screen).to_have_value("0")
+    expect(guest).to_have_value("95")
     capture("studio")
     expect(page.get_by_role('alert')).to_have_count(0)
     if width == 1280:
@@ -261,7 +267,7 @@ def review(browser, width, height):
     page.mouse.up()
     expect(guest).to_have_value("0")
     assert mix['levels']['guest-test'] == 0
-    expect(page.get_by_text("Вне микса · 0%", exact=True)).to_be_visible()
+    expect(page.get_by_text("Вне микса · 0%", exact=True)).to_have_count(2)
     if width == 1280:
         # Leave an invitation request pending while applying a gain change.
         delayed = []
@@ -316,6 +322,7 @@ def review(browser, width, height):
         expect(guest).to_have_value("0")
     button("EN").click()
     page.locator("nav button").nth(1).click()
+    expect(page.get_by_role("slider", name="Program gain · Screen")).to_have_value("0")
     capture("studio-en")
     page.locator('.scene-open').click()
     expect(page.get_by_role('heading', name='Scenes')).to_be_visible()

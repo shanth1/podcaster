@@ -52,6 +52,7 @@ export type Mix = {
   effect: '' | 'mono' | 'sepia';
   scene: string;
   levels: Record<string, number>;
+  screenLevels?: Record<string, number>;
   revision: number;
   applied: number;
   fallback: boolean;

@@ -142,9 +142,11 @@ func (x *VideoSource) GetKind() string {
 }
 
 type ParticipantLevel struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Identity      string                 `protobuf:"bytes,1,opt,name=identity,proto3" json:"identity,omitempty"`
-	Gain          int32                  `protobuf:"varint,2,opt,name=gain,proto3" json:"gain,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Identity string                 `protobuf:"bytes,1,opt,name=identity,proto3" json:"identity,omitempty"`
+	Gain     int32                  `protobuf:"varint,2,opt,name=gain,proto3" json:"gain,omitempty"`
+	// Present only when this publisher has both a screen and screen audio.
+	ScreenGain    *int32 `protobuf:"varint,3,opt,name=screen_gain,json=screenGain,proto3,oneof" json:"screen_gain,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -189,6 +191,13 @@ func (x *ParticipantLevel) GetIdentity() string {
 func (x *ParticipantLevel) GetGain() int32 {
 	if x != nil {
 		return x.Gain
+	}
+	return 0
+}
+
+func (x *ParticipantLevel) GetScreenGain() int32 {
+	if x != nil && x.ScreenGain != nil {
+		return *x.ScreenGain
 	}
 	return 0
 }
@@ -465,10 +474,13 @@ const file_contracts_render_proto_rawDesc = "" +
 	"\x06server\x18\x04 \x01(\bR\x06server\"7\n" +
 	"\vVideoSource\x12\x14\n" +
 	"\x05owner\x18\x01 \x01(\tR\x05owner\x12\x12\n" +
-	"\x04kind\x18\x02 \x01(\tR\x04kind\"B\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\"x\n" +
 	"\x10ParticipantLevel\x12\x1a\n" +
 	"\bidentity\x18\x01 \x01(\tR\bidentity\x12\x12\n" +
-	"\x04gain\x18\x02 \x01(\x05R\x04gain\"\xdc\x02\n" +
+	"\x04gain\x18\x02 \x01(\x05R\x04gain\x12$\n" +
+	"\vscreen_gain\x18\x03 \x01(\x05H\x00R\n" +
+	"screenGain\x88\x01\x01B\x0e\n" +
+	"\f_screen_gain\"\xdc\x02\n" +
 	"\x03Job\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05lease\x18\x02 \x01(\tR\x05lease\x12\x10\n" +
@@ -537,6 +549,7 @@ func file_contracts_render_proto_init() {
 	if File_contracts_render_proto != nil {
 		return
 	}
+	file_contracts_render_proto_msgTypes[2].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

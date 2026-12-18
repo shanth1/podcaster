@@ -114,11 +114,13 @@ def check_recording(path):
     def tones(samples):
         return [abs(sum(v * cmath.exp(2j * math.pi * f * j / 8000)
                         for j, v in enumerate(samples))) / len(samples)
-                for f in (440, 880)]
+                for f in (440, 880, 1130, 1570)]
     assert len(audio) >= 32000
     blocks = [tones(audio[i:i + 4000]) for i in range(0, len(audio) - 3999, 4000)]
-    assert any(a > 500 and b > 500 for a, b in blocks[:6]), blocks
-    assert any(a > 500 and b < a / 20 for a, b in blocks[-4:]), blocks
+    assert any(a > 500 and b > 500 for a, b, _, _ in blocks[:6]), blocks
+    assert any(mic > 500 and screen > 500 for _, _, mic, screen in blocks), blocks
+    assert all(screen < 100 for _, _, _, screen in blocks[-3:]), blocks[-3:]
+    assert any(a > 500 and b < a / 20 for a, b, _, _ in blocks[-4:]), blocks
 
 
 def current_run(tab):
@@ -166,17 +168,21 @@ def assert_hls_audio(tab, mode):
                 audio.frombytes(pcm)
                 if len(audio) >= 4000:
                     sample = audio[-8000:]
-                    levels = [abs(sum(v * cmath.exp(2j * math.pi * f * j / len(sample))
+                    levels = [abs(sum(v * cmath.exp(2j * math.pi * f * j / 8000)
                                       for j, v in enumerate(sample))) / len(sample)
-                              for f in (440, 880)]
-                    host, guest = levels
+                              for f in (440, 880, 1130, 1570)]
+                    host, guest, mic, screen = levels
                     valid = host > 100 and (
                         mode == "muted" and guest < host / 20
                         or mode == "both" and guest > 100
                         or mode == "boost" and guest > host * 1.3
+                        or mode == "screen+mic" and screen > 500 and mic > 500
+                        or mode == "screen" and screen > 500 and mic < 100
+                        or mode == "mic" and mic > 500 and screen < 100
+                        or mode == "removed" and mic < 100 and screen < 100
                     )
                     if valid:
-                        print(f"HLS audio {mode}: 440={host:.1f}, 880={guest:.1f}", flush=True)
+                        print(f"HLS audio {mode}: 440={host:.1f}, 880={guest:.1f}, mic={mic:.1f}, screen={screen:.1f}", flush=True)
                         return
         except (OSError, subprocess.SubprocessError, StopIteration):
             pass
@@ -460,8 +466,18 @@ def exercise(browser):
     second.add_init_script('''
         const capture=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
         window.tracks=[];
+        const tone = async frequency => {
+            const ctx=window.testCtx??=new AudioContext();
+            await ctx.resume();
+            const osc=ctx.createOscillator(), vol=ctx.createGain(), out=ctx.createMediaStreamDestination();
+            osc.frequency.value=frequency;
+            vol.gain.value=.18;
+            osc.connect(vol).connect(out);
+            osc.start();
+            return out.stream.getAudioTracks()[0];
+        };
         navigator.mediaDevices.getDisplayMedia=async opts=>{
-            if(opts.audio)throw Error('unexpected screen audio');
+            window.requestedAudio=opts.audio;
             const canvas=document.createElement('canvas');
             canvas.width=640;canvas.height=360;
             const ctx=canvas.getContext('2d');
@@ -470,6 +486,11 @@ def exercise(browser):
             const stream=canvas.captureStream(12);
             window.screenTrack=stream.getVideoTracks()[0];
             tracks.push(screenTrack);
+            if(opts.audio && !window.videoOnly){
+                window.soundTrack=await tone(1570);
+                tracks.push(soundTrack);
+                stream.addTrack(soundTrack);
+            }
             return stream;
         };
         window.captures=0;
@@ -477,6 +498,10 @@ def exercise(browser):
             window.captures++;
             if(window.deny) throw new DOMException('', 'NotAllowedError');
             const stream=await capture(opts);
+            if(opts.audio){
+                stream.getAudioTracks().forEach(t=>{stream.removeTrack(t);t.stop()});
+                stream.addTrack(await tone(1130));
+            }
             tracks.push(...stream.getTracks());return stream;
         };
     ''')
@@ -536,16 +561,57 @@ def exercise(browser):
     button(host,'Отмена').click()
     playing(host,4)
     expect(host.get_by_role('slider')).to_have_count(3)
+    assert second.evaluate("requestedAudio===false")
     button(second,'Остановить показ').click()
     second.wait_for_function("screenTrack.readyState==='ended'")
     playing(host,3)
+    audio = second.get_by_role('checkbox', name='Передавать звук экрана')
+    second.evaluate("window.videoOnly=true")
+    audio.check()
     button(second,'Показать экран').click()
     playing(host,4)
+    expect(second.get_by_text("Экран виден без звука. Для звука", exact=False)).to_be_visible()
+    assert second.evaluate("requestedAudio===true")
+    expect(host.get_by_role('slider')).to_have_count(3)
     second.evaluate("screenTrack.stop();screenTrack.dispatchEvent(new Event('ended'))")
     playing(host,3)
+    second.evaluate("window.videoOnly=false")
+    audio.check()
+    button(second,'Показать экран').click()
+    playing(host,4)
+    expect(host.get_by_role('slider')).to_have_count(4)
+    second.evaluate("soundTrack.stop();soundTrack.dispatchEvent(new Event('ended'))")
+    expect(host.get_by_role('slider')).to_have_count(3)
+    playing(host,4)
+    button(second,'Остановить показ').click()
+    playing(host,3)
     host.wait_for_function("async () => (await (await fetch('/api/desk')).json()).mix.sources.length===3")
+    audio.check()
     button(second,'Показать экран').click()
     playing(guest,4)
+    screen_level=host.get_by_role('slider',name='Усиление в программе · Экран')
+    expect(screen_level).to_have_value('100')
+    host.wait_for_function("""() => document.querySelector('.tile[data-screen] video')?.srcObject?.getAudioTracks().length===1""")
+    assert_hls_audio(viewer, 'screen+mic')
+    button(second,'Выключить микрофон').click()
+    assert_hls_audio(viewer, 'screen')
+    button(second,'Включить микрофон').click()
+    audio.uncheck()
+    assert_hls_audio(viewer, 'mic')
+    audio.check()
+    assert_hls_audio(viewer, 'screen+mic')
+    screen_level.press('Home')
+    expect(screen_level).to_have_value('0')
+    assert_hls_audio(viewer, 'mic')
+    screen_level.press('End')
+    expect(screen_level).to_have_value('200')
+    assert_hls_audio(viewer, 'screen+mic')
+    second.set_viewport_size({"width":390, "height":844})
+    expect(audio).to_be_checked()
+    assert second.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    second.screenshot(path=out/'screen-audio.png',full_page=True)
+    second.set_viewport_size({"width":1320, "height":860})
+    host.screenshot(path=out/'screen-mixer.png',full_page=True)
     host.wait_for_function("async () => (await (await fetch('/api/desk')).json()).mix.sources.length===4")
     host.wait_for_function("""async () => {
         const {mix} = await (await fetch('/api/desk')).json();
@@ -576,6 +642,8 @@ def exercise(browser):
     expect(second.get_by_text('Ведущий отключил вас от звонка.')).to_be_visible()
     second.wait_for_function("tracks.length>=2 && tracks.every(t=>t.readyState==='ended')")
     assert initial_ticket_status(second) == 403
+    expect(screen_level).to_have_count(0)
+    assert_hls_audio(viewer, 'removed')
     host.wait_for_function("async () => (await (await fetch('/api/desk')).json()).mix.sources.length===2")
     playing(host,2)
     playing(guest,2)
@@ -662,15 +730,18 @@ def exercise(browser):
           window.completeCapture = () => {
             const stream = document.createElement('canvas').captureStream(10);
             window.lateTrack = stream.getVideoTracks()[0];
+            window.lateSound = new AudioContext().createMediaStreamDestination().stream.getAudioTracks()[0];
+            stream.addTrack(lateSound);
             resolve(stream);
           };
         });
     }""")
+    host.get_by_role('checkbox', name='Передавать звук экрана').check()
     button(host,'Показать экран').click()
     host.wait_for_function('!!window.completeCapture')
     button(host,'Выйти из звонка').click()
     host.evaluate('completeCapture()')
-    host.wait_for_function("lateTrack.readyState==='ended'")
+    host.wait_for_function("lateTrack.readyState==='ended' && lateSound.readyState==='ended'")
     host.wait_for_function("async () => (await (await fetch('/api/desk')).json()).mix.sources.every(s=>s.owner!=='host')")
     print('Local leave cancelled a pending screen capture', flush=True)
     host.once("dialog", lambda dialog: dialog.accept())

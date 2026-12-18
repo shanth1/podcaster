@@ -25,15 +25,16 @@ import (
 )
 
 type Mix struct {
-	Sources  []video.Source   `json:"sources"`
-	Engine   string           `json:"engine"`
-	Actual   string           `json:"actual"`
-	Effect   string           `json:"effect"`
-	Scene    string           `json:"scene"`
-	Levels   map[string]int32 `json:"levels"`
-	Revision uint64           `json:"revision"`
-	Applied  uint64           `json:"applied"`
-	Fallback bool             `json:"fallback"`
+	ScreenLevels map[string]int32 `json:"screenLevels,omitempty"`
+	Sources      []video.Source   `json:"sources"`
+	Engine       string           `json:"engine"`
+	Actual       string           `json:"actual"`
+	Effect       string           `json:"effect"`
+	Scene        string           `json:"scene"`
+	Levels       map[string]int32 `json:"levels"`
+	Revision     uint64           `json:"revision"`
+	Applied      uint64           `json:"applied"`
+	Fallback     bool             `json:"fallback"`
 }
 type segment struct {
 	seq  uint64
@@ -134,7 +135,7 @@ func (b *Bus) Run(ctx context.Context, job broadcast.Job, ready func()) error {
 func (b *Bus) Poll(ctx context.Context, w *wire.Worker) (*wire.Job, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if w.Id == "" || w.Protocol != 2 {
+	if w.Id == "" || w.Protocol != wire.Protocol {
 		return &wire.Job{}, nil
 	}
 	now := b.now()
@@ -160,7 +161,11 @@ func (b *Bus) Poll(ctx context.Context, w *wire.Worker) (*wire.Job, error) {
 		msg.Sources = append(msg.Sources, &wire.VideoSource{Owner: src.Owner, Kind: src.Kind})
 	}
 	for _, identity := range orderedParticipants(b.mix.Levels) {
-		msg.Levels = append(msg.Levels, &wire.ParticipantLevel{Identity: identity, Gain: b.mix.Levels[identity]})
+		level := &wire.ParticipantLevel{Identity: identity, Gain: b.mix.Levels[identity]}
+		if gain, ok := b.mix.ScreenLevels[identity]; ok {
+			level.ScreenGain = &gain
+		}
+		msg.Levels = append(msg.Levels, level)
 	}
 	if s.worker == "" {
 		token, err := b.ticket()
@@ -281,6 +286,14 @@ func (b *Bus) Configure(m Mix) bool {
 			return false
 		}
 	}
+	if len(m.ScreenLevels) != len(b.mix.ScreenLevels) {
+		return false
+	}
+	for owner, gain := range m.ScreenLevels {
+		if _, ok := b.mix.ScreenLevels[owner]; !ok || gain < 0 || gain > 200 {
+			return false
+		}
+	}
 	if m.Engine == "" {
 		m.Engine = b.mix.Engine
 	}
@@ -314,6 +327,7 @@ func (b *Bus) Configure(m Mix) bool {
 	b.mix.Effect = m.Effect
 	b.mix.Scene = m.Scene
 	b.mix.Levels = cloneLevels(m.Levels)
+	b.mix.ScreenLevels = cloneLevels(m.ScreenLevels)
 	b.mix.Revision++
 	return true
 }
@@ -348,6 +362,7 @@ func (b *Bus) RemoveParticipant(identity string) bool {
 		return true
 	}
 	delete(b.mix.Levels, identity)
+	delete(b.mix.ScreenLevels, identity)
 	b.mix.Sources = slices.DeleteFunc(b.mix.Sources, func(s video.Source) bool { return s.Owner == identity })
 	b.mix.Revision++
 	return true
@@ -364,6 +379,7 @@ func (b *Bus) Snapshot() (Mix, int, string) {
 	state, _ := b.rec.status()
 	mix := b.mix
 	mix.Levels = cloneLevels(b.mix.Levels)
+	mix.ScreenLevels = cloneLevels(b.mix.ScreenLevels)
 	mix.Sources = append([]video.Source{}, b.mix.Sources...)
 	return mix, len(b.viewers), state
 }
