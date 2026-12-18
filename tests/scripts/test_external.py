@@ -56,7 +56,10 @@ class ExternalDeployment(unittest.TestCase):
         rtc = (repo / 'gateway/rtc.example.org.conf').read_text()
         self.assertIn('signaliki-web:18091', web)
         self.assertIn('grpc_pass grpc://$', web)
-        self.assertIn('signaliki-livekit:7880', rtc)
+        self.assertIn('set $health_backend signaliki-livekit:7880', rtc)
+        self.assertIn('location ~ ^/rtc(?:/|$)', rtc)
+        self.assertIn('set $backend signaliki-web:8090', rtc)
+        self.assertIn('location / { return 404; }', rtc)
         self.assertNotIn('grpc_pass', rtc)
         self.assertNotIn('<', web + rtc)
 

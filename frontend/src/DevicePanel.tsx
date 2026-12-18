@@ -1,4 +1,4 @@
-import { Action } from './signaliki/controls';
+import { IconAction, SelectControl } from './signaliki/controls';
 import { inputName, useInputs, type Input, type Selection } from './devices';
 import { t } from './language';
 
@@ -31,42 +31,40 @@ export function DevicePanel({ stream, selection, busy, change }: Props) {
             unknown: t('Статус неизвестен', 'Status unknown'),
           }[permission];
         return (
-          <div key={kind}>
-            <label>
-              {inputName(kind)}
-              <select
-                disabled={busy || insecure}
-                value={selection[kind]}
-                onChange={(event) => change(kind, event.target.value)}
-              >
-                <option value="">
-                  {t('Системный выбор', 'System default')}
-                </option>
-                {unavailable && (
-                  <option disabled value={selection[kind]}>
-                    {t('Недоступно', 'Unavailable')}
-                  </option>
-                )}
-                {inputs.map((v, i) => (
-                  <option key={v.deviceId} value={v.deviceId}>
-                    {v.label || inputName(kind) + ' ' + (i + 1)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <small
-              className={
-                permission === 'denied' || unavailable ? 'warning' : ''
-              }
-            >
-              {label}
-            </small>
-          </div>
+          <SelectControl
+            key={kind}
+            label={inputName(kind)}
+            hint={!track && permission !== 'denied' ? label : undefined}
+            error={
+              unavailable
+                ? t('Устройство недоступно', 'Device unavailable')
+                : permission === 'denied'
+                  ? label
+                  : undefined
+            }
+            disabled={busy || insecure}
+            value={selection[kind]}
+            onChange={(event) => change(kind, event.target.value)}
+          >
+            <option value="">{t('Системный выбор', 'System default')}</option>
+            {unavailable && (
+              <option disabled value={selection[kind]}>
+                {t('Недоступно', 'Unavailable')}
+              </option>
+            )}
+            {inputs.map((v, i) => (
+              <option key={v.deviceId} value={v.deviceId}>
+                {v.label || inputName(kind) + ' ' + (i + 1)}
+              </option>
+            ))}
+          </SelectControl>
         );
       })}
-      <Action type="button" variant="quiet" onClick={refresh}>
-        {t('Обновить список', 'Refresh devices')}
-      </Action>
+      <IconAction
+        icon="refresh"
+        label={t('Обновить список', 'Refresh devices')}
+        onClick={refresh}
+      />
       {insecure || !navigator.mediaDevices?.getUserMedia ? (
         <p role="alert">
           {t(
@@ -75,22 +73,14 @@ export function DevicePanel({ stream, selection, busy, change }: Props) {
           )}
         </p>
       ) : (
-        <p className="hint">
-          {failed
-            ? t(
-                'Браузер не вернул список устройств.',
-                'Could not read device list.'
-              )
-            : !stream
-              ? t(
-                  'Браузер может скрывать названия до первого разрешения. Если запроса нет, проверьте настройки сайта и доступ браузера в настройках ОС.',
-                  'Device names may be hidden until permission is granted. If no prompt appears, check site and system permissions.'
-                )
-              : t(
-                  'Выбор другого устройства заменит его и в текущем звонке.',
-                  'Switching a device also updates the current call.'
-                )}
-        </p>
+        failed && (
+          <p role="alert">
+            {t(
+              'Браузер не вернул список устройств.',
+              'Could not read device list.'
+            )}
+          </p>
+        )
       )}
     </div>
   );

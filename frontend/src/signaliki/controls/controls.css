@@ -11,7 +11,9 @@
   padding: 4px;
   background: transparent;
   border: 0;
-  font: 500 14px/1.3 var(--mono);
+  font:
+    500 16px/1.3 system-ui,
+    sans-serif;
 }
 .sl a.sl-secondary {
   padding: 8px 12px;
@@ -56,14 +58,19 @@
   text-underline-offset: 4px;
 }
 .sl-range {
-  display: grid;
-  grid-template-columns: 1fr auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  gap: 4px 12px;
 }
 .sl-range span {
-  font: 16px/1.6 var(--mono);
+  font: 14px/1.6 var(--mono);
 }
 .sl-range input {
-  grid-column: span 2;
+  flex-basis: 100%;
+  min-width: 0;
   margin: 0;
   padding: 0;
   accent-color: var(--ink);

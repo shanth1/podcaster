@@ -1,9 +1,10 @@
 import { lazy, useEffect } from 'react';
-import { host, names, post, role, viewer } from './api';
+import { host, names, role, viewer } from './roles';
 import { Chat } from './Chat';
 import { Program } from './Program';
 import { t } from './language';
-import { Action, ActionLink } from './signaliki/controls';
+import { Action, ActionLink, Field } from './signaliki/controls';
+import { SplitLayout, MediaFrame } from './signaliki/surface';
 import { SignalField, type Display } from './signaliki/graphics';
 import { Indicator } from './signaliki/indicators';
 import { phaseName, useStation } from './useStation';
@@ -33,6 +34,7 @@ export default function Room(display: Display) {
     ? t('Ключ студии', 'Studio key')
     : t('Ключ просмотра', 'Viewer key');
   const login = !allowed && (host || viewer);
+  const chat = __CHAT__ && (phase === 'starting' || live) && run?.runId;
   useEffect(() => {
     document.title = heading + ' · ' + names[role] + ' · ' + __SITE__.title;
   }, [heading]);
@@ -46,8 +48,8 @@ export default function Room(display: Display) {
           <h1>{heading}</h1>
         </div>
         {allowed && (
-          <div className="status" role="status">
-            <span data-phase={offline ? 'unknown' : phase}>
+          <div className="status">
+            <span role="status" data-phase={offline ? 'unknown' : phase}>
               <Indicator
                 state={
                   offline || !phase
@@ -87,7 +89,9 @@ export default function Room(display: Display) {
           </div>
         )}
       </div>
-      {error && <p role="alert">{error}</p>}
+      {error && (!config || allowed || station.ended) && (
+        <p role="alert">{error}</p>
+      )}
       {!config ? (
         error ? (
           <Action disabled={busy} onClick={() => execute(configure)}>
@@ -98,34 +102,30 @@ export default function Room(display: Display) {
         )
       ) : login ? (
         <div className="entry">
-          <div className="entry-art">
-            <SignalField
-              {...display}
-              shape={host ? 'wave' : 'planet'}
-              level={0.65}
-            />
-          </div>
+          {host && (
+            <div className="entry-art">
+              <SignalField {...display} shape="wave" level={0.65} />
+            </div>
+          )}
           <form
             className="stack"
             onSubmit={(e) => {
               e.preventDefault();
               const key = new FormData(e.currentTarget).get('key');
               void execute(async () => {
-                await post('/api/login', { key, viewer });
-                await configure();
+                await station.login(key);
               });
             }}
           >
-            <label>
-              {prompt}
-              <input
-                name="key"
-                placeholder={prompt}
-                type="password"
-                autoComplete="current-password"
-                required
-              />
-            </label>
+            <Field
+              label={prompt}
+              error={error || undefined}
+              name="key"
+              placeholder={prompt}
+              type="password"
+              autoComplete="current-password"
+              required
+            />
             <Action type="submit" disabled={busy}>
               {busy ? t('Проверяем…', 'Checking…') : t('Войти', 'Enter')}
             </Action>
@@ -137,45 +137,55 @@ export default function Room(display: Display) {
           </form>
         </div>
       ) : viewer ? (
-        <div className="workspace">
-          <section className="stack">
-            <div className="screen">
-              {live && run?.runId ? (
-                <Program key={run.runId} run={run.runId} />
-              ) : (
-                <SignalField shape="planet" {...display} />
+        <SplitLayout
+          className="workspace"
+          hasAside={!!chat}
+          main={
+            <section className="stack">
+              <MediaFrame
+                className="screen"
+                frame={
+                  live && run?.runId ? (
+                    <Program key={run.runId} run={run.runId} />
+                  ) : (
+                    <SignalField shape="planet" {...display} />
+                  )
+                }
+              />
+              {!live && (
+                <h2>
+                  {offline || !phase
+                    ? t('Проверяем состояние эфира', 'Checking stream status')
+                    : phase === 'ended'
+                      ? t('Эфир завершён', 'Broadcast ended')
+                      : phase === 'idle' ||
+                          phase === 'preparing' ||
+                          phase === 'ready'
+                        ? t('Эфир ещё не начался', 'Waiting for the host')
+                        : phaseName(phase)}
+                </h2>
               )}
-            </div>
-            {!live && (
-              <h2>
-                {offline || !phase
-                  ? t('Проверяем состояние эфира', 'Checking stream status')
-                  : phase === 'ended'
-                    ? t('Эфир завершён', 'Broadcast ended')
-                    : phase === 'idle' ||
-                        phase === 'preparing' ||
-                        phase === 'ready'
-                      ? t('Эфир ещё не начался', 'Waiting for the host')
-                      : phaseName(phase)}
-              </h2>
-            )}
-            {(phase === 'idle' ||
-              phase === 'preparing' ||
-              phase === 'ready') && (
-              <p>
-                {t(
-                  'Видео появится автоматически',
-                  'Playback starts automatically'
-                )}
-              </p>
-            )}
-          </section>
-          {__CHAT__ &&
-            (phase === 'starting' || phase === 'live') &&
-            run?.runId && <Chat key={run.runId} run={run.runId} joined={false} />}
-        </div>
+              {(phase === 'idle' ||
+                phase === 'preparing' ||
+                phase === 'ready') && (
+                <p>
+                  {t(
+                    'Видео появится автоматически',
+                    'Playback starts automatically'
+                  )}
+                </p>
+              )}
+            </section>
+          }
+          aside={chat && <Chat key={chat} run={chat} />}
+        />
       ) : (
-        <Call station={station} config={config} display={display} />
+        <Call
+          key={host ? 'host' : config.guest?.id}
+          station={station}
+          config={config}
+          display={display}
+        />
       )}
     </>
   );

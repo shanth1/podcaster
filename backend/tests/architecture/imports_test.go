@@ -21,7 +21,9 @@ func allowed(pkg, dep string) bool {
 	case "cmd/radio":
 		return dep == "internal/radio"
 	case "internal/studio":
-		return dep == "internal/broadcast" || strings.HasPrefix(dep, "internal/broadcast/") || dep == "internal/chat" || dep == "internal/httpapi" || dep == "internal/program" || dep == "internal/scenes" || dep == "internal/auth" || dep == "internal/recording"
+		return dep == "internal/broadcast" || strings.HasPrefix(dep, "internal/broadcast/") || dep == "internal/chat" || dep == "internal/httpapi" || dep == "internal/program" || dep == "internal/scenes" || dep == "internal/auth" || dep == "internal/recording" || dep == "internal/room"
+	case "internal/room":
+		return dep == "internal/auth"
 	case "internal/program":
 		return dep == "internal/broadcast" || dep == "internal/scenes" || dep == "internal/wire" || dep == "internal/recording"
 	case "internal/render":
@@ -43,7 +45,7 @@ func allowed(pkg, dep string) bool {
 }
 
 func TestModuleBoundaries(t *testing.T) {
-	if allowed("internal/broadcast", project+"internal/chat") || allowed("internal/chat", project+"internal/broadcast") {
+	if allowed("internal/broadcast", project+"internal/chat") || allowed("internal/chat", project+"internal/broadcast") || allowed("internal/room", project+"internal/studio") || allowed("internal/room", project+"internal/program") {
 		t.Fatal("forbidden dependency accepted")
 	}
 	for _, root := range []string{"internal", "media", "cmd/radio"} {

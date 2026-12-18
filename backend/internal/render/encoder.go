@@ -119,7 +119,7 @@ func Run(parent context.Context, job *atomic.Pointer[wire.Job], report Sink) err
 		}
 		frameData := make([]byte, width*height*3/2)
 		sound := make([]byte, samples*2)
-		sources, active := in.snapshot(sound, [2]int32{params.Host, params.Guest})
+		sources, active := in.snapshot(sound, params.Levels)
 		if active {
 			last = time.Now()
 			everActive = true

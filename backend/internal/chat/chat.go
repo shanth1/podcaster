@@ -13,10 +13,18 @@ import (
 
 const historyLimit = 50
 
+type Author struct {
+	ID   string
+	Role string
+	Name string
+}
+
 type Message struct {
-	ID   uint64 `json:"id"`
-	Text string `json:"text"`
-	Role string `json:"role"`
+	ID       uint64 `json:"id"`
+	Text     string `json:"text"`
+	Role     string `json:"role"`
+	AuthorID string `json:"authorId,omitempty"`
+	Name     string `json:"name,omitempty"`
 }
 
 type channel struct {
@@ -24,6 +32,7 @@ type channel struct {
 	history []Message
 	next    uint64
 	changed chan struct{}
+	closed  bool
 }
 
 func (c *channel) snapshot() (any, <-chan struct{}) {
@@ -32,11 +41,14 @@ func (c *channel) snapshot() (any, <-chan struct{}) {
 	return append([]Message{}, c.history...), c.changed
 }
 
-func (c *channel) post(text, role string) Message {
+func (c *channel) postAuthor(text string, author Author) Message {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.closed {
+		return Message{}
+	}
 	c.next++
-	msg := Message{ID: c.next, Text: text, Role: role}
+	msg := Message{ID: c.next, Text: text, Role: author.Role, AuthorID: author.ID, Name: author.Name}
 	c.history = append(c.history, msg)
 	if len(c.history) > historyLimit {
 		c.history = c.history[1:]
@@ -44,6 +56,10 @@ func (c *channel) post(text, role string) Message {
 	close(c.changed)
 	c.changed = make(chan struct{})
 	return msg
+}
+
+func (c *channel) post(text, role string) Message {
+	return c.postAuthor(text, Author{Role: role})
 }
 
 //go:embed panel.html
@@ -129,14 +145,17 @@ func (r *runChannels) get(room, run string, resolve RunResolver) (*channel, bool
 		return nil, false
 	}
 	if exists {
+		current.channel.mu.Lock()
+		current.channel.closed = true
 		close(current.channel.changed)
+		current.channel.mu.Unlock()
 	}
 	c := &channel{changed: make(chan struct{})}
 	r.rooms[room] = runChannel{id: run, version: version, channel: c}
 	return c, true
 }
 
-func MountRunAPI(mux *http.ServeMux, rooms []string, allowRole func(*http.Request, string) bool, resolve RunResolver) {
+func MountRunAPI(mux *http.ServeMux, rooms []string, identify func(*http.Request) (Author, bool), resolve RunResolver) {
 	registry := &runChannels{rooms: make(map[string]runChannel)}
 	validRoom := func(id string) bool { return slices.Contains(rooms, id) }
 	mux.HandleFunc("GET /api/rooms/{room}/broadcast/{run}/messages", func(w http.ResponseWriter, r *http.Request) {
@@ -174,7 +193,6 @@ func MountRunAPI(mux *http.ServeMux, rooms []string, allowRole func(*http.Reques
 		room, run := r.PathValue("room"), r.PathValue("run")
 		var input struct {
 			Text string `json:"text"`
-			Role string `json:"role"`
 		}
 		if !validRoom(room) {
 			httpapi.Error(w, 404, "stale_run")
@@ -188,11 +206,9 @@ func MountRunAPI(mux *http.ServeMux, rooms []string, allowRole func(*http.Reques
 			httpapi.Error(w, 400, "invalid_message")
 			return
 		}
-		if input.Role == "" {
-			input.Role = "viewer"
-		}
-		if !allowRole(r, input.Role) {
-			httpapi.Error(w, 400, "invalid_role")
+		author, ok := identify(r)
+		if !ok {
+			httpapi.Error(w, 403, "identity_required")
 			return
 		}
 		c, ok := registry.get(room, run, resolve)
@@ -200,6 +216,11 @@ func MountRunAPI(mux *http.ServeMux, rooms []string, allowRole func(*http.Reques
 			httpapi.Error(w, 409, "stale_run")
 			return
 		}
-		httpapi.JSON(w, 201, c.post(text, input.Role))
+		message := c.postAuthor(text, author)
+		if message.ID == 0 {
+			httpapi.Error(w, 409, "stale_run")
+			return
+		}
+		httpapi.JSON(w, 201, message)
 	})
 }

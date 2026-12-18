@@ -1,8 +1,17 @@
 {$WEB_DOMAIN} {
-    reverse_proxy /podcaster.v1.Render/* h2c://web:18091
-    reverse_proxy web:8090
+	reverse_proxy /podcaster.v1.Render/* h2c://web:18091
+	reverse_proxy web:8090
 }
 
 {$RTC_DOMAIN} {
-    reverse_proxy livekit:7880
+	@signal path /rtc /rtc/*
+	handle @signal {
+		reverse_proxy web:8090
+	}
+	handle / {
+		reverse_proxy livekit:7880
+	}
+	handle {
+		respond 404
+	}
 }

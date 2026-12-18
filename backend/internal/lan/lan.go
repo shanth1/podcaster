@@ -12,9 +12,6 @@ import (
 	"fmt"
 	"math/big"
 	"net"
-	"net/http"
-	"net/http/httputil"
-	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -96,16 +93,4 @@ func Prepare(host, dir string) error {
 		return fmt.Errorf("LAN certificate invalid. Move %s aside, restart and trust the new certificate: %w", dir, err)
 	}
 	return nil
-}
-
-func Handler(app http.Handler, upstream *url.URL) http.Handler {
-	proxy := &httputil.ReverseProxy{Rewrite: func(req *httputil.ProxyRequest) {
-		req.SetURL(upstream)
-		req.Out.Header.Del("Cookie")
-	}}
-	mux := http.NewServeMux()
-	mux.Handle("/rtc", proxy)
-	mux.Handle("/rtc/", proxy)
-	mux.Handle("/", app)
-	return mux
 }

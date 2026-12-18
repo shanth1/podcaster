@@ -5,12 +5,14 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	lksdk "github.com/livekit/server-sdk-go/v2"
 	"github.com/pion/webrtc/v4"
+	"github.com/shanth1/podcaster/station/internal/wire"
 )
 
 const samples = 48000 / fps
@@ -24,19 +26,36 @@ type source struct {
 	gain                 float64
 }
 
-type inputs [2]source
+type inputs struct {
+	mu      sync.RWMutex
+	sources map[string]*source
+}
+
+func validIdentity(identity string) bool {
+	return identity == "host" || strings.HasPrefix(identity, "guest-") && len(identity) > len("guest-")
+}
+
+func (in *inputs) participant(identity string) *source {
+	if !validIdentity(identity) {
+		return nil
+	}
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.sources == nil {
+		in.sources = make(map[string]*source)
+	}
+	if in.sources[identity] == nil {
+		in.sources[identity] = &source{}
+	}
+	return in.sources[identity]
+}
 
 func (in *inputs) callbacks(ctx context.Context, cancel context.CancelFunc) *lksdk.RoomCallback {
 	cb := lksdk.NewRoomCallback()
 	cb.OnDisconnected = cancel
 	cb.OnTrackSubscribed = func(t *webrtc.TrackRemote, _ *lksdk.RemoteTrackPublication, p *lksdk.RemoteParticipant) {
-		var s *source
-		switch p.Identity() {
-		case "host":
-			s = &in[0]
-		case "guest":
-			s = &in[1]
-		default:
+		s := in.participant(p.Identity())
+		if s == nil {
 			return
 		}
 		s.mu.Lock()
@@ -53,21 +72,28 @@ func (in *inputs) callbacks(ctx context.Context, cancel context.CancelFunc) *lks
 		}
 	}
 	cb.OnTrackUnsubscribed = func(t *webrtc.TrackRemote, _ *lksdk.RemoteTrackPublication, p *lksdk.RemoteParticipant) {
-		for i := range in {
-			s := &in[i]
-			s.mu.Lock()
-			if s.cam == t {
-				s.cam = nil
-				s.picture = nil
-			}
-			if s.mic == t {
-				s.mic = nil
-				s.samples = nil
-			}
-			s.mu.Unlock()
-		}
+		in.removeTrack(p.Identity(), t)
 	}
 	return cb
+}
+
+func (in *inputs) removeTrack(identity string, t *webrtc.TrackRemote) {
+	in.mu.RLock()
+	s := in.sources[identity]
+	in.mu.RUnlock()
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	if s.cam == t {
+		s.cam = nil
+		s.picture = nil
+	}
+	if s.mic == t {
+		s.mic = nil
+		s.samples = nil
+	}
+	s.mu.Unlock()
 }
 
 func (in *inputs) wait(ctx context.Context) error {
@@ -75,6 +101,7 @@ func (in *inputs) wait(ctx context.Context) error {
 	defer deadline.Stop()
 	tick := time.NewTicker(40 * time.Millisecond)
 	defer tick.Stop()
+	s := in.participant("host")
 	for {
 		select {
 		case <-ctx.Done():
@@ -82,7 +109,6 @@ func (in *inputs) wait(ctx context.Context) error {
 		case <-deadline.C:
 			return errors.New("host media missing")
 		case <-tick.C:
-			s := &in[0]
 			s.mu.Lock()
 			ok := s.picture != nil || !s.lastAudio.IsZero()
 			s.mu.Unlock()
@@ -93,12 +119,43 @@ func (in *inputs) wait(ctx context.Context) error {
 	}
 }
 
-func (in *inputs) snapshot(pcm []byte, levels [2]int32) ([2]*frame, bool) {
-	var pictures [2]*frame
+func (in *inputs) snapshot(pcm []byte, levels []*wire.ParticipantLevel) ([]*frame, bool) {
+	type participant struct {
+		identity string
+		gain     int32
+		source   *source
+	}
+	in.mu.RLock()
+	byIdentity := make(map[string]participant, len(levels)+1)
+	byIdentity["host"] = participant{identity: "host", gain: 100, source: in.sources["host"]}
+	for _, level := range levels {
+		if level != nil && validIdentity(level.Identity) {
+			byIdentity[level.Identity] = participant{identity: level.Identity, gain: level.Gain, source: in.sources[level.Identity]}
+		}
+	}
+	ordered := make([]participant, 0, len(byIdentity))
+	for _, p := range byIdentity {
+		ordered = append(ordered, p)
+	}
+	in.mu.RUnlock()
+	sort.Slice(ordered, func(i, j int) bool {
+		if ordered[i].identity == "host" {
+			return true
+		}
+		if ordered[j].identity == "host" {
+			return false
+		}
+		return ordered[i].identity < ordered[j].identity
+	})
+
+	pictures := make([]*frame, len(ordered))
 	var acc [samples]float64
 	active := false
-	for i := range in {
-		s := &in[i]
+	for i, p := range ordered {
+		s := p.source
+		if s == nil {
+			continue
+		}
 		s.mu.Lock()
 		if time.Since(s.lastFrame) < 2*time.Second {
 			pictures[i] = s.picture
@@ -106,7 +163,7 @@ func (in *inputs) snapshot(pcm []byte, levels [2]int32) ([2]*frame, bool) {
 		active = active || pictures[i] != nil || time.Since(s.lastAudio) < 3*time.Second
 		// A quadratic perceptual curve keeps 100% at unity, gives 200%
 		// +12 dB (4x amplitude), and makes low slider positions useful.
-		gain := math.Pow(float64(levels[i])/100, 2)
+		gain := math.Pow(float64(p.gain)/100, 2)
 		n := min(samples, len(s.samples))
 		for j, v := range s.samples[:n] {
 			factor := min(1, float64(j)/240)

@@ -1,29 +1,18 @@
 import { subscribe } from '../../backend/internal/station/web/feed.js';
 import { t } from './language';
 
-export const role =
-  location.pathname === '/studio'
-    ? 'host'
-    : location.pathname === '/guest'
-      ? 'guest'
-      : 'viewer';
-export const host = role === 'host',
-  viewer = role === 'viewer';
-export const names = {
-  get host() {
-    return t('Ведущий', 'Host');
-  },
-  get guest() {
-    return t('Гость', 'Guest');
-  },
-  get viewer() {
-    return t('Зритель', 'Viewer');
-  },
+export type Participant = {
+  id: string;
+  identity: string;
+  name: string;
+  state: 'active';
 };
 export type Config = {
   authorized: boolean;
   access: boolean;
   room: string;
+  guest?: Participant;
+  call?: string;
   scenes: { id: string; name: string; en: string }[];
 };
 export type Run = {
@@ -39,11 +28,16 @@ export type Run = {
   runId?: string;
   failure?: string;
 };
-export type Ticket = { url: string; token: string; call: string };
+export type Ticket = {
+  url: string;
+  token: string;
+  call: string;
+  identity: string;
+  expiresAt: string;
+};
 export type Mix = {
   scene: string;
-  host: number;
-  guest: number;
+  levels: Record<string, number>;
   revision: number;
   applied: number;
   fallback: boolean;
@@ -54,29 +48,66 @@ export type Desk = {
   record: string;
   call: string;
   renderer?: 'unknown' | 'unavailable' | 'healthy';
-  guestActive?: boolean;
+  participants?: Participant[];
+  callRevision?: number;
+  sharing?: Sharing;
+};
+export type Offer = { id: string; code: string; pin: string; expires: string };
+export type Sharing = {
+  call: {
+    id: string;
+    revision: number;
+    capacity: number;
+    invitations: Offer[];
+    guests: Participant[];
+  };
+  viewers: {
+    mode: 'open' | 'code';
+    revision: number;
+    invitation?: Offer;
+    sessions: number;
+  };
+  permanentKey: boolean;
 };
 export const base = '/api/rooms/' + __SITE__.room;
 
-export class AccessLost extends Error {}
-export async function request<T>(path: string, body?: object): Promise<T> {
+export class AccessLost extends Error {
+  reason: 'kicked' | 'call_closed' | 'access_revoked';
+  constructor(reason: AccessLost['reason']) {
+    super(t('Доступ завершён.', 'Access ended.'));
+    this.reason = reason;
+  }
+}
+export async function request<T>(
+  path: string,
+  body?: object,
+  headers?: Record<string, string>
+): Promise<T> {
   const response = await fetch(path, {
     method: body ? 'POST' : 'GET',
     headers: body
       ? {
+          ...headers,
           'Content-Type': 'application/json',
           'Idempotency-Key': crypto.randomUUID(),
         }
-      : undefined,
+      : headers,
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(8000),
   });
   if (response.status === 204) return undefined as T;
   const data = await response.json();
-  if (data.error === 'access_required')
-    throw new AccessLost(t('Доступ завершён.', 'Access ended.'));
+  if (data.error === 'access_required' || data.error === 'host_required')
+    throw new AccessLost('access_revoked');
+  if (data.error === 'kicked' || data.error === 'call_closed')
+    throw new AccessLost(data.error);
   if (!response.ok) {
     const errors: Record<string, string> = {
+      capacity: t('Достигнут предел участников.', 'Participant limit reached.'),
+      media_unavailable: t(
+        'Нет связи с медиасервером. Повторите вход.',
+        'Media server unavailable. Try joining again.'
+      ),
       archive_error: t(
         'Проверьте имя записи и доступ к диску.',
         'Check the title and disk access.'
@@ -93,8 +124,20 @@ export async function request<T>(path: string, body?: object): Promise<T> {
         'Renderer unavailable. Start the worker and try again.'
       ),
       public_access: t(
-        'Сначала закройте публичный доступ.',
-        'Make viewer access private first.'
+        'Сначала включите вход зрителей по коду.',
+        'Enable code-based viewer access first.'
+      ),
+      revision_conflict: t(
+        'Настройки изменились в другой вкладке. Повторите действие.',
+        'Settings changed in another tab. Try again.'
+      ),
+      media_cleanup_failed: t(
+        'Доступ отозван, но медиасервер ещё не подтвердил отключение. Повторите позже.',
+        'Access was revoked, but the media server has not confirmed disconnection. Try again later.'
+      ),
+      identity_required: t(
+        'Обновите страницу для восстановления сессии зрителя.',
+        'Reload the page to restore the viewer session.'
       ),
       source_busy: t(
         'Источник ведущего уже открыт в другой вкладке. Используйте её устройства или продолжите здесь как пульт.',
@@ -124,8 +167,31 @@ export async function request<T>(path: string, body?: object): Promise<T> {
   }
   return data;
 }
-export function post<T = void>(path: string, body: object = {}) {
-  return request<T>(path, body);
+export function guestHeaders(id?: string, call?: string) {
+  return id
+    ? { 'X-Studio-Membership': id, 'X-Studio-Call': call ?? '' }
+    : undefined;
+}
+export function post<T = void>(
+  path: string,
+  body: object = {},
+  headers?: Record<string, string>
+) {
+  return request<T>(path, body, headers);
+}
+export function sendChatMessage(
+  run: string,
+  text: string,
+  membership?: string
+) {
+  return post(
+    base + '/broadcast/' + run + '/messages',
+    { text },
+    guestHeaders(membership)
+  );
+}
+export function reportPresence(id: string, run: string, active: boolean) {
+  return post('/api/presence', { id, run, active });
 }
 export function listen<T>(
   part: 'broadcast' | 'messages',

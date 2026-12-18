@@ -131,7 +131,7 @@ func serve(ctx context.Context, client wire.RenderClient) error {
 				continue
 			}
 			if loggedLease != job.Lease || loggedRevision != job.Revision {
-				log.Printf("renderer %s mix revision=%d host=%d guest=%d scene=%s", job.Id, job.Revision, job.Host, job.Guest, job.Scene)
+				log.Printf("renderer %s mix revision=%d participants=%d scene=%s", job.Id, job.Revision, len(job.Levels), job.Scene)
 				loggedLease, loggedRevision = job.Lease, job.Revision
 			}
 			if done != nil {

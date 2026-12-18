@@ -123,10 +123,17 @@ def gateway_configs(release, settings):
     grpc = (source / 'render.grpc.template').read_text()
     directory = release / 'gateway'
     directory.mkdir(exist_ok=True)
-    for role, upstream in [('web', 'signaliki-web:8090'), ('rtc', 'signaliki-livekit:7880')]:
+    health = '''location = / {
+        set $health_backend signaliki-livekit:7880;
+        proxy_pass http://$health_backend;
+    }
+    location / { return 404; }'''
+    for role in ['web', 'rtc']:
         domain = settings[role.upper() + '_DOMAIN']
         config = template.replace('<DOMAIN>', domain).replace('<ROLE>', role)
-        config = config.replace('<UPSTREAM>', upstream).replace('<RENDER>', grpc if role == 'web' else '')
+        config = config.replace('<UPSTREAM>', 'signaliki-web:8090')
+        config = config.replace('<EXTRA>', grpc if role == 'web' else health)
+        config = config.replace('<PATH>', '/' if role == 'web' else '~ ^/rtc(?:/|$)')
         (directory / (domain + '.conf')).write_text(config)
 
 

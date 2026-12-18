@@ -13,7 +13,7 @@ type frame struct {
 	w, h   int
 }
 
-func paint(out []byte, scene scenes.Scene, input [2]*frame, n int) {
+func paint(out []byte, scene scenes.Scene, input []*frame, n int) {
 	for plane := 0; plane < 3; plane++ {
 		scale := 1
 		if plane > 0 {
@@ -25,7 +25,10 @@ func paint(out []byte, scene scenes.Scene, input [2]*frame, n int) {
 		out = out[count:]
 		fill(dst, [3]byte{25, 134, 124}[plane])
 		for _, p := range scene.Panels {
-			src := input[p.Source]
+			var src *frame
+			if p.Source >= 0 && p.Source < len(input) {
+				src = input[p.Source]
+			}
 			x, y, w, h := p.X/scale, p.Y/scale, p.Width/scale, p.Height/scale
 			var tex []byte
 			sw, sh := 0, 0

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,12 +23,11 @@ import (
 )
 
 type Mix struct {
-	Scene    string `json:"scene"`
-	Host     int32  `json:"host"`
-	Guest    int32  `json:"guest"`
-	Revision uint64 `json:"revision"`
-	Applied  uint64 `json:"applied"`
-	Fallback bool   `json:"fallback"`
+	Scene    string           `json:"scene"`
+	Levels   map[string]int32 `json:"levels"`
+	Revision uint64           `json:"revision"`
+	Applied  uint64           `json:"applied"`
+	Fallback bool             `json:"fallback"`
 }
 type segment struct {
 	seq  uint64
@@ -57,7 +58,7 @@ type Bus struct {
 }
 
 func New(url, key, dir string, ticket func() (string, error)) *Bus {
-	return &Bus{rec: recorder{archive: recording.Archive{Dir: dir}}, url: url, key: key, dir: dir, ticket: ticket, mix: Mix{Scene: "grid", Host: 100, Guest: 100, Revision: 1}, workers: make(map[string]time.Time), now: time.Now}
+	return &Bus{rec: recorder{archive: recording.Archive{Dir: dir}}, url: url, key: key, dir: dir, ticket: ticket, mix: Mix{Scene: "grid", Levels: map[string]int32{"host": 100}, Revision: 1}, workers: make(map[string]time.Time), now: time.Now}
 }
 
 func (b *Bus) RPC() *grpc.Server {
@@ -138,7 +139,10 @@ func (b *Bus) Poll(ctx context.Context, w *wire.Worker) (*wire.Job, error) {
 	if s == nil || (s.worker != "" && s.worker != w.Id) {
 		return &wire.Job{}, nil
 	}
-	msg := &wire.Job{Id: s.id, Lease: s.lease, Scene: b.mix.Scene, Host: b.mix.Host, Guest: b.mix.Guest, Revision: b.mix.Revision, AllowEmpty: s.allowEmpty}
+	msg := &wire.Job{Id: s.id, Lease: s.lease, Scene: b.mix.Scene, Revision: b.mix.Revision, AllowEmpty: s.allowEmpty}
+	for _, identity := range orderedParticipants(b.mix.Levels) {
+		msg.Levels = append(msg.Levels, &wire.ParticipantLevel{Identity: identity, Gain: b.mix.Levels[identity]})
+	}
 	if s.worker == "" {
 		token, err := b.ticket()
 		if err != nil {
@@ -206,18 +210,89 @@ func (b *Bus) Report(ctx context.Context, out *wire.Output) (*wire.Ack, error) {
 	return &wire.Ack{}, nil
 }
 
+const maxParticipants = 16
+
+func validParticipant(identity string) bool {
+	return identity == "host" || strings.HasPrefix(identity, "guest-") && len(identity) > len("guest-")
+}
+
+func cloneLevels(levels map[string]int32) map[string]int32 {
+	clone := make(map[string]int32, len(levels))
+	for identity, gain := range levels {
+		clone[identity] = gain
+	}
+	return clone
+}
+
+func orderedParticipants(levels map[string]int32) []string {
+	guests := make([]string, 0, len(levels))
+	for identity := range levels {
+		if identity != "host" {
+			guests = append(guests, identity)
+		}
+	}
+	sort.Strings(guests)
+	return append([]string{"host"}, guests...)
+}
+
 func (b *Bus) Configure(m Mix) bool {
-	if _, ok := scenes.Find(m.Scene); !ok || m.Host < 0 || m.Host > 200 || m.Guest < 0 || m.Guest > 200 {
+	if _, ok := scenes.Find(m.Scene); !ok || len(m.Levels) == 0 || len(m.Levels) > maxParticipants {
 		return false
+	}
+	if _, ok := m.Levels["host"]; !ok {
+		return false
+	}
+	for identity, gain := range m.Levels {
+		if !validParticipant(identity) || gain < 0 || gain > 200 {
+			return false
+		}
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.mix.Revision != m.Revision {
+	if b.mix.Revision != m.Revision || len(b.mix.Levels) != len(m.Levels) {
 		return false
 	}
+	for id := range m.Levels {
+		if _, exists := b.mix.Levels[id]; !exists {
+			return false
+		}
+	}
 	b.mix.Scene = m.Scene
-	b.mix.Host = m.Host
-	b.mix.Guest = m.Guest
+	b.mix.Levels = cloneLevels(m.Levels)
+	b.mix.Revision++
+	return true
+}
+
+// EnsureParticipant is idempotent. It returns false for an invalid identity or
+// when adding a new participant would exceed the participant limit.
+func (b *Bus) EnsureParticipant(identity string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !validParticipant(identity) {
+		return false
+	}
+	if _, ok := b.mix.Levels[identity]; ok {
+		return true
+	}
+	if len(b.mix.Levels) >= maxParticipants {
+		return false
+	}
+	b.mix.Levels[identity] = 100
+	b.mix.Revision++
+	return true
+}
+
+// RemoveParticipant is idempotent for guests. The required host is never removed.
+func (b *Bus) RemoveParticipant(identity string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if identity == "host" || !validParticipant(identity) {
+		return false
+	}
+	if _, ok := b.mix.Levels[identity]; !ok {
+		return true
+	}
+	delete(b.mix.Levels, identity)
 	b.mix.Revision++
 	return true
 }
@@ -231,7 +306,9 @@ func (b *Bus) Snapshot() (Mix, int, string) {
 		}
 	}
 	state, _ := b.rec.status()
-	return b.mix, len(b.viewers), state
+	mix := b.mix
+	mix.Levels = cloneLevels(b.mix.Levels)
+	return mix, len(b.viewers), state
 }
 
 func (b *Bus) RendererStatus() string {

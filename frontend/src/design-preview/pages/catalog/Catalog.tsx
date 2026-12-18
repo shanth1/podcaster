@@ -4,6 +4,9 @@ import {
   Action,
   ActionLink,
   DigitField,
+  Field,
+  IconAction,
+  SelectControl,
   RangeControl,
   Segments,
 } from '../../../signaliki/controls';
@@ -16,12 +19,21 @@ import { StationModule } from '../../../signaliki/station';
 import { SignalField, type Display } from '../../../signaliki/graphics';
 import { Gauge, Cassette } from '../../../signaliki/instruments';
 import { ModuleArt } from '../../entities/module';
+import {
+  Stack,
+  Cluster,
+  MediaFrame,
+  SplitLayout,
+  InlineNotice,
+} from '../../../signaliki/surface';
 import './catalog.css';
 
 export function Catalog(display: Display) {
   const [state, setState] = useState<IndicatorState>('active');
   const [value, setValue] = useState(65);
   const [position, setPosition] = useState(35);
+  const [muted, setMuted] = useState(false);
+  const [source, setSource] = useState('mic');
   const [digits, setDigits] = useState('');
   const [running, setRunning] = useState(false);
   const [selected, select] = useState(true);
@@ -116,6 +128,70 @@ export function Catalog(display: Display) {
             </ActionLink>
           </div>
         </div>
+      </section>
+      <section data-signal="studio">
+        <h2>MediaFrame · SplitLayout · IconAction</h2>
+        <SplitLayout
+          hasAside
+          main={
+            <MediaFrame
+              frame={
+                <SignalField
+                  {...display}
+                  shape="wave"
+                  level={muted ? 0 : value / 100}
+                />
+              }
+              footer={
+                <Cluster>
+                  <IconAction
+                    icon={muted ? 'micOff' : 'mic'}
+                    label={
+                      muted
+                        ? t('Включить микрофон', 'Unmute microphone')
+                        : t('Выключить микрофон', 'Mute microphone')
+                    }
+                    onClick={() => setMuted(!muted)}
+                  />
+                  <Indicator
+                    state={muted ? 'idle' : 'active'}
+                    label={
+                      muted
+                        ? t('Микрофон выключен', 'Microphone off')
+                        : t('Микрофон включён', 'Microphone on')
+                    }
+                  />
+                </Cluster>
+              }
+            />
+          }
+          aside={
+            <Stack>
+              <Field
+                label={t('Название канала', 'Channel name')}
+                defaultValue={t('Голос', 'Voice')}
+              />
+              <SelectControl
+                label={t('Источник', 'Source')}
+                value={source}
+                onChange={(event) => setSource(event.target.value)}
+              >
+                <option value="mic">
+                  {t('Встроенный микрофон', 'Built-in microphone')}
+                </option>
+                <option value="usb">
+                  {t('Внешний микрофон', 'External microphone')}
+                </option>
+              </SelectControl>
+              <InlineNotice tone="info">
+                {t(
+                  'Демонстрация без доступа к устройствам.',
+                  'Demo without device access.'
+                )}
+              </InlineNotice>
+            </Stack>
+          }
+        />
       </section>
       <section data-signal="podcasts">
         <h2>Cassette · Segments</h2>

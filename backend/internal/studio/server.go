@@ -3,11 +3,9 @@ package studio
 import (
 	"crypto/rand"
 	"io/fs"
-	"log"
 	"net/http"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/shanth1/podcaster/station/internal/auth"
@@ -17,12 +15,14 @@ import (
 	"github.com/shanth1/podcaster/station/internal/chat"
 	"github.com/shanth1/podcaster/station/internal/httpapi"
 	"github.com/shanth1/podcaster/station/internal/program"
+	"github.com/shanth1/podcaster/station/internal/room"
 	"github.com/shanth1/podcaster/station/internal/scenes"
 )
 
 type Media interface {
 	CloseCall(string) error
-	Token(call, role string) (string, error)
+	DisconnectParticipant(call, identity string) error
+	Token(call, identity, role string) (string, error)
 }
 type Config struct {
 	Web                            fs.FS
@@ -34,36 +34,33 @@ type Config struct {
 }
 type Server struct {
 	http.Handler
-	cfg           Config
-	guestID       string
-	viewerInvite  auth.Invitation
-	viewerSession string
-	public        bool
-	loginLimit    limiter
-	loginMu       sync.Mutex
-	media         Media
-	bus           *program.Bus
-	runs          *broadcast.Service
-	mu            sync.Mutex
-	call          atomic.Value
-	invite        auth.Invitation
-	sourceLease   hostSource
+	cfg         Config
+	sessionKey  string
+	changes     sync.Mutex
+	loginLimit  limiter
+	loginMu     sync.Mutex
+	media       Media
+	bus         *program.Bus
+	runs        *broadcast.Service
+	mu          sync.Mutex
+	call        *room.Call
+	viewers     *room.Viewers
+	sourceLease map[string]hostSource
 }
 
 func New(cfg Config, media Media, workerURL, key, dir string) *Server {
-	s := &Server{cfg: cfg, public: cfg.WatchKey == "", media: media}
-	s.call.Store(rand.Text())
-	s.bus = program.New(workerURL, key, dir, func() (string, error) { return media.Token(s.call.Load().(string), "renderer") })
+	s := &Server{cfg: cfg, sessionKey: rand.Text(), media: media, call: room.NewCall(), viewers: room.NewViewers(cfg.WatchKey == ""), sourceLease: make(map[string]hostSource)}
+	s.bus = program.New(workerURL, key, dir, func() (string, error) { return media.Token(s.call.ID(), "renderer", "renderer") })
 	rooms := []string{cfg.Room}
 	s.runs = broadcast.New(memory.New(rooms), s.bus)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
-	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) {
-		httpapi.JSON(w, 200, map[string]any{"profile": "station", "authorized": s.isHost(r), "access": s.access(r), "room": cfg.Room, "scenes": scenes.Catalog})
-	})
+	mux.HandleFunc("GET /api/config", s.config)
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("POST /api/guest", s.guest)
 	private := http.NewServeMux()
+	private.HandleFunc("POST /api/guest/source", s.guestSource)
+	private.HandleFunc("POST /api/guest/join", s.joinGuest)
 	private.HandleFunc("POST /api/studio/join", s.host(s.joinHost))
 	private.HandleFunc("POST /api/studio/source", s.host(s.source))
 	private.HandleFunc("POST /api/studio/start", s.host(s.start))
@@ -71,7 +68,10 @@ func New(cfg Config, media Media, workerURL, key, dir string) *Server {
 	private.HandleFunc("POST /api/studio/{run}/stop", s.host(s.stop))
 	private.HandleFunc("POST /api/studio/invite", s.host(s.issue))
 	private.HandleFunc("POST /api/studio/revoke", s.host(s.revoke))
-	private.HandleFunc("POST /api/studio/viewers", s.host(s.viewers))
+	private.HandleFunc("POST /api/studio/kick", s.host(s.kick))
+	private.HandleFunc("POST /api/studio/viewers", s.host(s.setViewerMode))
+	private.HandleFunc("POST /api/studio/viewers/invite", s.host(s.inviteViewer))
+	private.HandleFunc("POST /api/studio/viewers/revoke", s.host(s.revokeViewer))
 	private.HandleFunc("GET /api/studio/sharing", s.host(s.sharing))
 	private.HandleFunc("POST /api/studio/close", s.host(s.closeCall))
 	private.HandleFunc("POST /api/studio/mix", s.host(s.mix))
@@ -87,13 +87,23 @@ func New(cfg Config, media Media, workerURL, key, dir string) *Server {
 	private.HandleFunc("GET /api/studio/preview/{run}/{name}", s.host(s.preview))
 	transport.MountStatus(private, s.runs)
 	if cfg.Chat {
-		chat.MountRunAPI(private, rooms, s.canChat, func(room, run string) (string, uint64, bool) {
+		chat.MountRunAPI(private, rooms, s.author, func(room, run string) (string, uint64, bool) {
 			st, _, ok := s.runs.Snapshot(room)
 			return string(st.Phase), st.Version, ok && room == cfg.Room && st.RunID == run
 		})
 	}
 	var limit limiter
 	mux.Handle("/api/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if id := r.Header.Get("X-Studio-Membership"); id != "" {
+			if call := r.Header.Get("X-Studio-Call"); call != "" && call != s.call.ID() {
+				httpapi.Error(w, 403, "call_closed")
+				return
+			}
+			if guest, ok := s.currentGuest(r); !ok || guest.ID != id {
+				httpapi.Error(w, 403, "kicked")
+				return
+			}
+		}
 		if !s.access(r) {
 			httpapi.Error(w, 403, "access_required")
 			return
@@ -109,7 +119,13 @@ func New(cfg Config, media Media, workerURL, key, dir string) *Server {
 		private.ServeHTTP(w, r)
 	}))
 	for _, path := range []string{"/{$}", "/studio", "/watch", "/guest"} {
-		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, cfg.Web, "index.html") })
+		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
+			// Loopback development opts into host privileges by opening Studio.
+			if path == "/studio" && cfg.StudioKey == "" && !cfg.Secure {
+				s.cookie(w, "station_host", auth.Session(s.sessionKey, "host", time.Now().Add(7*24*time.Hour)))
+			}
+			http.ServeFileFS(w, r, cfg.Web, "index.html")
+		})
 	}
 	mux.HandleFunc("GET /radio", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFileFS(w, r, cfg.Web, "radio.html")
@@ -126,13 +142,26 @@ func New(cfg Config, media Media, workerURL, key, dir string) *Server {
 	return s
 }
 
+// AcceptSignal checks the signed ticket against current server state even
+// when the RTC endpoint is on a different origin and has no Studio cookies.
+func (s *Server) AcceptSignal(call, identity string) bool {
+	if identity == "renderer" || identity == "host" {
+		return s.call.ID() == call
+	}
+	id, ok := strings.CutPrefix(identity, "guest-")
+	return ok && s.call.Valid(id, call)
+}
+
 func (s *Server) Bus() *program.Bus { return s.bus }
 
 func (s *Server) Close() { s.runs.Close(); s.bus.WaitRecording() }
 
-func matches(r *http.Request, name, value string) bool {
-	c, err := r.Cookie(name)
-	return err == nil && auth.Equal(c.Value, value)
+func cookieValue(r *http.Request, name string) string {
+	cookie, err := r.Cookie(name)
+	if err != nil {
+		return ""
+	}
+	return cookie.Value
 }
 
 func (s *Server) cookie(w http.ResponseWriter, name, value string) {
@@ -144,18 +173,73 @@ func (s *Server) cookie(w http.ResponseWriter, name, value string) {
 }
 
 func (s *Server) isHost(r *http.Request) bool {
-	c, err := r.Cookie("station_host")
-	return s.cfg.StudioKey == "" || err == nil && auth.Valid(s.cfg.StudioKey, "host", c.Value)
+	cookie := cookieValue(r, "station_host")
+	key := s.cfg.StudioKey
+	if key == "" && !s.cfg.Secure {
+		key = s.sessionKey
+	}
+	return auth.Valid(key, "host", cookie)
+}
+
+func (s *Server) sessionID(r *http.Request, scope string) string {
+	return auth.BoundID(s.sessionKey, scope, cookieValue(r, "station_"+scope))
+}
+
+func (s *Server) bind(w http.ResponseWriter, scope, id string) {
+	s.cookie(w, "station_"+scope, auth.Bind(s.sessionKey, scope, id))
+}
+
+func (s *Server) permanentViewer(r *http.Request) bool {
+	cookie := cookieValue(r, "station_view")
+	return auth.Valid(s.cfg.WatchKey, "viewer", cookie)
+}
+
+func (s *Server) currentGuest(r *http.Request) (room.Guest, bool) {
+	return s.call.Guest(s.sessionID(r, "guest"))
 }
 
 func (s *Server) access(r *http.Request) bool {
-	if s.isHost(r) {
+	if s.isHost(r) || s.permanentViewer(r) {
 		return true
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	c, err := r.Cookie("station_view")
-	return s.public || (err == nil && auth.Valid(s.cfg.WatchKey, "viewer", c.Value)) || matches(r, "station_pass", s.viewerSession) || matches(r, "station_guest", s.guestID)
+	if _, ok := s.currentGuest(r); ok {
+		return true
+	}
+	return s.viewers.Access(s.sessionID(r, "pass"))
+}
+
+func (s *Server) author(r *http.Request) (chat.Author, bool) {
+	// A tab bound to a membership cannot fall back to another browser role.
+	if expected := r.Header.Get("X-Studio-Membership"); expected != "" {
+		guest, ok := s.currentGuest(r)
+		if !ok || guest.ID != expected {
+			return chat.Author{}, false
+		}
+		return chat.Author{ID: guest.ID, Role: "guest", Name: guest.Name}, true
+	}
+	if s.isHost(r) {
+		return chat.Author{ID: "host", Role: "host", Name: ""}, true
+	}
+	if guest, ok := s.currentGuest(r); ok {
+		return chat.Author{ID: guest.ID, Role: "guest", Name: guest.Name}, true
+	}
+	if id := s.sessionID(r, "alias"); len(id) >= 5 && s.access(r) {
+		return chat.Author{ID: id, Role: "viewer", Name: strings.ToUpper(id[:5])}, true
+	}
+	return chat.Author{}, false
+}
+
+func (s *Server) config(w http.ResponseWriter, r *http.Request) {
+	guest, guestAuthorized := s.currentGuest(r)
+	if !s.isHost(r) && !guestAuthorized && s.access(r) && s.sessionID(r, "alias") == "" {
+		s.bind(w, "alias", rand.Text())
+	}
+	result := map[string]any{"profile": "station", "authorized": s.isHost(r), "access": s.access(r), "room": s.cfg.Room, "scenes": scenes.Catalog}
+	if guestAuthorized {
+		result["guest"] = guest
+		result["call"] = guest.CallID
+	}
+	httpapi.JSON(w, 200, result)
 }
 
 func (s *Server) throttle(w http.ResponseWriter, r *http.Request) bool {
@@ -180,14 +264,14 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if input.Viewer {
 		if auth.Equal(s.cfg.WatchKey, input.Key) {
 			s.cookie(w, "station_view", auth.Session(s.cfg.WatchKey, "viewer", until))
+		} else if session, err := s.viewers.Redeem(input.Key); err == nil {
+			s.bind(w, "pass", session.ID)
+		} else if room.IsCapacity(err) {
+			roomError(w, err)
+			return
 		} else {
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			if !s.viewerInvite.Accept(input.Key) {
-				httpapi.Error(w, 403, "invalid_key")
-				return
-			}
-			s.cookie(w, "station_pass", s.viewerSession)
+			httpapi.Error(w, 403, "invalid_key")
+			return
 		}
 	} else if s.cfg.StudioKey != "" && (auth.Equal(s.cfg.StudioKey, input.Key) || auth.Pair(s.cfg.PairDir, input.Key)) {
 		s.cookie(w, "station_host", auth.Session(s.cfg.StudioKey, "host", until))
@@ -198,44 +282,71 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
-func (s *Server) sharing(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	httpapi.JSON(w, 200, map[string]any{"public": s.public, "canRestrict": s.cfg.WatchKey != "", "hasPass": s.viewerSession != "", "guestPending": s.invite.Code != "" && time.Now().Before(s.invite.Expires)})
+type targetInput struct {
+	ID       string `json:"id"`
+	Revision uint64 `json:"revision"`
 }
 
-func (s *Server) viewers(w http.ResponseWriter, r *http.Request) {
-	var input struct{ Mode string }
+type revisionInput struct {
+	Revision uint64 `json:"revision"`
+}
+
+func (s *Server) sharing(w http.ResponseWriter, r *http.Request) {
+	httpapi.JSON(w, 200, map[string]any{"call": s.call.Snapshot(), "viewers": s.viewers.Snapshot(), "permanentKey": s.cfg.WatchKey != ""})
+}
+
+func (s *Server) setViewerMode(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Mode     string `json:"mode"`
+		Revision uint64 `json:"revision"`
+	}
 	if !httpapi.Decode(w, r, &input) {
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.cfg.WatchKey == "" {
-		httpapi.Error(w, 409, "public_only")
+	if _, err := s.viewers.SetMode(input.Mode, input.Revision); err != nil {
+		roomError(w, err)
 		return
 	}
-	switch input.Mode {
-	case "public", "private":
-		s.public = input.Mode == "public"
-		s.viewerInvite = auth.Invitation{}
-		s.viewerSession = ""
-		w.WriteHeader(204)
-	case "invite":
-		if s.public {
-			httpapi.Error(w, 409, "public_access")
-			return
-		}
-		offer, err := auth.Issue()
-		if err != nil {
-			httpapi.Error(w, 503, "unavailable")
-			return
-		}
-		s.viewerInvite = offer
-		s.viewerSession = rand.Text()
-		httpapi.JSON(w, 201, offer)
+	s.sharing(w, r)
+}
+
+func (s *Server) inviteViewer(w http.ResponseWriter, r *http.Request) {
+	var input revisionInput
+	if !httpapi.Decode(w, r, &input) {
+		return
+	}
+	if _, err := s.viewers.Issue(input.Revision); err != nil {
+		roomError(w, err)
+		return
+	}
+	s.sharing(w, r)
+}
+
+func (s *Server) revokeViewer(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Revision uint64 `json:"revision"`
+		Sessions bool   `json:"sessions"`
+	}
+	if !httpapi.Decode(w, r, &input) {
+		return
+	}
+	if err := s.viewers.Revoke(input.Revision, input.Sessions); err != nil {
+		roomError(w, err)
+		return
+	}
+	s.sharing(w, r)
+}
+
+func roomError(w http.ResponseWriter, err error) {
+	switch {
+	case room.IsRevision(err):
+		httpapi.Error(w, 409, "revision_conflict")
+	case room.IsCapacity(err):
+		httpapi.Error(w, 409, "capacity")
+	case err.Error() == "invalid_mode", err.Error() == "public_access", err.Error() == "invalid_key":
+		httpapi.Error(w, 409, err.Error())
 	default:
-		httpapi.Error(w, 400, "invalid_mode")
+		httpapi.Error(w, 503, "unavailable")
 	}
 }
 
@@ -249,86 +360,121 @@ func (s *Server) host(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func (s *Server) canChat(r *http.Request, role string) bool {
-	switch role {
-	case "viewer":
-		return true
-	case "host":
-		return s.isHost(r)
-	case "guest":
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		return matches(r, "station_guest", s.guestID)
-	}
-	return false
-}
-
-func (s *Server) join(w http.ResponseWriter, role string) {
-	call := s.call.Load().(string)
-	token, err := s.media.Token(call, role)
+func (s *Server) ticket(w http.ResponseWriter, call, identity, role string, valid func() bool) {
+	token, err := s.media.Token(call, identity, role)
 	if err != nil {
 		httpapi.Error(w, 503, "media_unavailable")
 		return
 	}
-	httpapi.JSON(w, 200, map[string]string{"url": s.cfg.SignalURL, "call": call, "token": token})
+	if !valid() {
+		httpapi.Error(w, 409, "access_required")
+		return
+	}
+	httpapi.JSON(w, 200, map[string]any{"url": s.cfg.SignalURL, "call": call, "identity": identity, "token": token, "expiresAt": time.Now().Add(110 * time.Second)})
 }
 
 func (s *Server) issue(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	offer, err := auth.Issue()
-	if err != nil {
-		httpapi.Error(w, 503, "unavailable")
+	var input revisionInput
+	if !httpapi.Decode(w, r, &input) {
 		return
 	}
-	s.invite = offer
-	httpapi.JSON(w, 201, offer)
+	if _, err := s.call.Issue(input.Revision); err != nil {
+		roomError(w, err)
+		return
+	}
+	s.sharing(w, r)
 }
 
 func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	s.invite = auth.Invitation{}
-	s.mu.Unlock()
-	w.WriteHeader(204)
+	var input targetInput
+	if !httpapi.Decode(w, r, &input) {
+		return
+	}
+	if !s.call.RevokeInvitation(input.ID, input.Revision) {
+		httpapi.Error(w, 409, "revision_conflict")
+		return
+	}
+	s.sharing(w, r)
 }
 
-func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
-	var input struct{ Code string }
-	if !httpapi.Decode(w, r, &input) || s.throttle(w, r) {
+func (s *Server) kick(w http.ResponseWriter, r *http.Request) {
+	var input targetInput
+	if !httpapi.Decode(w, r, &input) {
+		return
+	}
+	s.changes.Lock()
+	guest, ok := s.call.Kick(input.ID, input.Revision)
+	if ok && guest.ID != "" {
+		s.bus.RemoveParticipant(guest.Identity)
+	}
+	s.changes.Unlock()
+	if !ok {
+		httpapi.Error(w, 409, "revision_conflict")
+		return
+	}
+	if guest.ID == "" {
+		s.sharing(w, r)
 		return
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if input.Code != "" {
-		if !s.invite.Accept(input.Code) {
-			httpapi.Error(w, 403, "invalid_invite")
-			return
-		}
-		s.invite = auth.Invitation{}
-		s.guestID = rand.Text()
-		s.cookie(w, "station_guest", s.guestID)
-	} else if !matches(r, "station_guest", s.guestID) {
+	delete(s.sourceLease, guest.ID)
+	s.mu.Unlock()
+	if err := s.media.DisconnectParticipant(guest.CallID, guest.Identity); err != nil {
+		httpapi.Error(w, 503, "media_cleanup_failed")
+		return
+	}
+	s.sharing(w, r)
+}
+
+// guest redeems or resumes a membership without creating a media connection.
+func (s *Server) guest(w http.ResponseWriter, r *http.Request) {
+	var input struct{ Code string }
+	if !httpapi.Decode(w, r, &input) || (input.Code != "" && s.throttle(w, r)) {
+		return
+	}
+	s.changes.Lock()
+	defer s.changes.Unlock()
+	resume := s.sessionID(r, "guest")
+	guest, ok := s.call.Redeem(input.Code, resume)
+	if !ok {
 		httpapi.Error(w, 403, "invalid_invite")
 		return
 	}
-	s.join(w, "guest")
+	if resume != guest.ID {
+		s.bind(w, "guest", guest.ID)
+		s.bus.EnsureParticipant(guest.Identity)
+	}
+	httpapi.JSON(w, 200, map[string]any{"call": s.call.ID(), "guest": guest})
 }
 
 func (s *Server) closeCall(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
+	var input targetInput
+	if !httpapi.Decode(w, r, &input) {
+		return
+	}
+	s.changes.Lock()
 	st, _, _ := s.runs.Snapshot(s.cfg.Room)
 	if st.Phase == broadcast.Preparing || st.Phase == broadcast.Ready || st.Phase == broadcast.Starting || st.Phase == broadcast.Live || st.Phase == broadcast.Stopping {
-		s.mu.Unlock()
+		s.changes.Unlock()
 		httpapi.Error(w, 409, "occupied")
 		return
 	}
-	old := s.call.Swap(rand.Text()).(string)
-	s.invite = auth.Invitation{}
-	s.guestID = ""
-	s.sourceLease = hostSource{}
+	previous, err := s.call.Close(input.ID, input.Revision)
+	if err != nil {
+		s.changes.Unlock()
+		roomError(w, err)
+		return
+	}
+	for _, guest := range previous.Guests {
+		s.bus.RemoveParticipant(guest.Identity)
+	}
+	s.mu.Lock()
+	s.sourceLease = make(map[string]hostSource)
 	s.mu.Unlock()
-	if err := s.media.CloseCall(old); err != nil {
-		log.Printf("close call: %v", err)
+	s.changes.Unlock()
+	if err := s.media.CloseCall(previous.ID); err != nil {
+		httpapi.Error(w, 503, "media_cleanup_failed")
+		return
 	}
 	w.WriteHeader(204)
 }

@@ -57,3 +57,26 @@ func Find(id string) (Scene, bool) {
 	}
 	return Scene{}, false
 }
+
+// DynamicGrid lays out every participant in a near-square grid. All panel
+// coordinates and sizes are even so they can be sampled directly as I420.
+func DynamicGrid(count int) Scene {
+	scene := Scene{ID: "dynamic-grid", Name: "Сетка", English: "Grid"}
+	if count <= 0 {
+		return scene
+	}
+	columns := 1
+	for columns*columns < count {
+		columns++
+	}
+	rows := (count + columns - 1) / columns
+	for i := range count {
+		column, row := i%columns, i/columns
+		x := 2 * (column * 1280 / (2 * columns))
+		y := 2 * (row * 720 / (2 * rows))
+		right := 2 * ((column + 1) * 1280 / (2 * columns))
+		bottom := 2 * ((row + 1) * 720 / (2 * rows))
+		scene.Panels = append(scene.Panels, Panel{Source: i, X: x, Y: y, Width: right - x, Height: bottom - y})
+	}
+	return scene
+}

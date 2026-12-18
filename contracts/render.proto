@@ -7,16 +7,21 @@ service Render {
   rpc Report(Output) returns (Ack);
 }
 message Worker { string id = 1; }
+message ParticipantLevel {
+  string identity = 1;
+  int32 gain = 2;
+}
 message Job {
   string id = 1;
   string lease = 2;
   string url = 3;
   string token = 4;
   string scene = 5;
-  int32 host = 6;
-  int32 guest = 7;
+  reserved 6, 7;
+  reserved "host", "guest";
   uint64 revision = 8;
   bool allow_empty = 9;
+  repeated ParticipantLevel levels = 10;
 }
 message Output {
   string id = 1;

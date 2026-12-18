@@ -1,14 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { mergeDesk, mergeSharing } from './deskState';
+import { host, viewer } from './roles';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   AccessLost,
-  host,
-  viewer,
+  guestHeaders,
   post,
   request,
   listen,
   type Config,
   type Desk,
   type Run,
+  type Sharing,
+  type Mix,
 } from './api';
 import { t } from './language';
 
@@ -26,6 +29,12 @@ export function phaseName(phase?: Run['phase']) {
   }[phase];
 }
 
+async function redeem(key: FormDataEntryValue | null) {
+  if (!viewer && !host) await post('/api/guest', { code: key });
+  else await post('/api/login', { key, viewer });
+}
+
+type Operation = 'control' | 'mix' | 'guests' | 'viewers';
 export function useStation(home = false) {
   const [config, setConfig] = useState<Config>();
   const [run, setRun] = useState<Run>();
@@ -33,21 +42,49 @@ export function useStation(home = false) {
   const [feedLost, setFeedLost] = useState(false);
   const [deskLost, setDeskLost] = useState(false);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<ReadonlySet<Operation>>(new Set());
+  const [ended, setEnded] = useState<AccessLost['reason']>();
+  const pending = useRef(new Set<Operation>());
+  const session = useRef(0);
   const generation = useRef(0);
-  const allowed = !!config && (host ? config.authorized : config.access);
+  const allowed =
+    !!config &&
+    (host ? config.authorized : viewer ? config.access : !!config.guest);
   const pollDesk = allowed && (!home || config.authorized);
+  const membership = !host && !viewer ? config?.guest?.id : undefined;
+  function invalidate(cause: AccessLost) {
+    session.current++;
+    generation.current++;
+    setDesk(undefined);
+    setRun(undefined);
+    setDeskLost(false);
+    setFeedLost(false);
+    setConfig(
+      (old) =>
+        old && { ...old, authorized: false, access: false, guest: undefined }
+    );
+    if (!host && !viewer) setEnded(cause.reason);
+    else setError(cause.message);
+  }
   async function configure() {
-    if (location.pathname === '/watch' && location.hash.length > 1) {
-      const key = location.hash.slice(1);
+    let cfg = await request<Config>('/api/config');
+    const key = location.hash.slice(1);
+    if (
+      key &&
+      (location.pathname === '/watch' || location.pathname === '/guest')
+    ) {
       history.replaceState(null, '', location.pathname);
-      try {
-        await post('/api/login', { key, viewer: true });
-      } catch (e) {
-        if (e instanceof Error) setError(e.message);
+      if (viewer ? !cfg.access : !cfg.guest) {
+        try {
+          await redeem(key);
+        } catch (e) {
+          if (e instanceof Error) setError(e.message);
+          setConfig(cfg);
+          return;
+        }
+        cfg = await request<Config>('/api/config');
       }
     }
-    const cfg = await request<Config>('/api/config');
     if (cfg.room !== __SITE__.room)
       throw new Error(
         t(
@@ -55,45 +92,69 @@ export function useStation(home = false) {
           'Site and API profiles differ.'
         )
       );
+    if (cfg.guest) setEnded(undefined);
     setConfig(cfg);
   }
+  const openLink = useEffectEvent(() => {
+    if (
+      !location.hash ||
+      (location.pathname !== '/watch' && location.pathname !== '/guest')
+    )
+      return;
+    if (allowed) {
+      history.replaceState(null, '', location.pathname);
+      return;
+    }
+    void execute(configure);
+  });
   useEffect(() => {
     void configure().catch((e) => setError(e.message));
+    const onHashChange = () => openLink();
+    window.addEventListener('hashchange', onHashChange);
     const restore = (event: PageTransitionEvent) => {
       if (event.persisted) location.reload();
     };
     window.addEventListener('pageshow', restore);
-    return () => window.removeEventListener('pageshow', restore);
+    return () => {
+      window.removeEventListener('hashchange', onHashChange);
+      window.removeEventListener('pageshow', restore);
+    };
   }, []);
   useEffect(() => {
     if (!allowed) return;
+    let call = config?.call;
+    let stopped = false;
     const unsubscribe = listen<Run>(
       'broadcast',
       (next) => {
+        if (stopped) return;
         setRun(next);
         setFeedLost(false);
       },
       () => setFeedLost(true)
     );
-    let stopped = false;
     let timer: number;
     async function poll() {
       const start = generation.current;
       try {
-        const info = await request<Desk>('/api/desk');
+        const info = await request<Desk>(
+          '/api/desk',
+          undefined,
+          guestHeaders(membership, call)
+        );
         if (!stopped && start === generation.current) {
-          setDesk(info);
+          call = info.call;
+          if (host && !info.sharing) {
+            invalidate(new AccessLost('access_revoked'));
+            return;
+          }
+          setDesk((old) => mergeDesk(old, info));
           setDeskLost(false);
         }
       } catch (e) {
         if (!stopped && e instanceof AccessLost) {
-          generation.current++;
-          setDesk(undefined);
-          setConfig(
-            (old) => old && { ...old, authorized: false, access: false }
-          );
-          setRun(undefined);
-          setError(e.message);
+          invalidate(e);
+          return;
         }
         if (!stopped) setDeskLost(true);
       }
@@ -110,33 +171,116 @@ export function useStation(home = false) {
       close();
       window.removeEventListener('pagehide', close);
     };
-  }, [allowed, pollDesk]);
+  }, [allowed, pollDesk, membership, config?.call]);
 
-  async function execute(task: () => Promise<void>) {
-    if (busy) return;
-    setBusy(true);
+  async function execute(
+    task: () => Promise<void>,
+    operation: Operation = 'control'
+  ) {
+    if (pending.current.has(operation)) return;
+    const owner = session.current;
+    pending.current.add(operation);
+    setBusy(new Set(pending.current));
     setError('');
     try {
       await task();
     } catch (e) {
+      if (session.current !== owner) return;
+      if (e instanceof AccessLost) {
+        invalidate(e);
+        return;
+      }
       setError(
         e instanceof Error ? e.message : t('Ошибка связи', 'Connection error')
       );
     } finally {
-      setBusy(false);
+      pending.current.delete(operation);
+      setBusy(new Set(pending.current));
     }
   }
 
   // A poll started before a write must not overwrite its acknowledgement.
   async function updateDesk(path: string, body: object) {
-    const start = generation.current;
+    const owner = session.current;
     const next = await post<Desk>(path, body);
-    if (start !== generation.current) return;
+    if (owner !== session.current) return;
+    generation.current++;
+    setDesk((old) => {
+      if (!old || old.call !== next.call) return old;
+      // Recording and gain writes can finish in either order. Apply only
+      // the fields owned by the command and leave independent controls alone.
+      return path === '/api/studio/mix'
+        ? mergeDesk(old, { ...old, mix: next.mix })
+        : { ...old, record: next.record };
+    });
+  }
+  function updateSharing(next: Sharing, owner: number) {
+    if (owner !== session.current) return;
     generation.current++;
     setDesk((old) =>
-      old && old.mix.revision > next.mix.revision ? old : next
+      old && old.call === next.call.id ? mergeSharing(old, next) : old
     );
   }
+
+  type Command =
+    | 'invite'
+    | 'kick'
+    | 'revoke'
+    | 'viewers'
+    | 'viewers/invite'
+    | 'viewers/revoke';
+  async function share(command: Command, body: object = {}) {
+    const snapshot = desk?.sharing;
+    if (!snapshot || deskLost || feedLost) return;
+    const owner = session.current;
+    const viewerCommand = command.startsWith('viewers');
+    const revision = viewerCommand
+      ? snapshot.viewers.revision
+      : snapshot.call.revision;
+    let result: Sharing | undefined;
+    await execute(
+      async () => {
+        try {
+          result = await post<Sharing>('/api/studio/' + command, {
+            ...body,
+            revision,
+          });
+          updateSharing(result, owner);
+        } catch (cause) {
+          if (!(cause instanceof AccessLost))
+            await request<Sharing>('/api/studio/sharing')
+              .then((next) => updateSharing(next, owner))
+              .catch(() => {});
+          throw cause;
+        }
+      },
+      viewerCommand ? 'viewers' : 'guests'
+    );
+    return owner === session.current ? result : undefined;
+  }
+
+  async function login(key: FormDataEntryValue | null) {
+    await redeem(key);
+    history.replaceState(null, '', location.pathname);
+    await configure();
+  }
+  async function stopBroadcast(runID: string) {
+    await post('/api/studio/' + runID + '/stop');
+  }
+  async function startBroadcast(empty = false) {
+    await post('/api/studio/start', { empty });
+  }
+  async function prepareBroadcast(empty = false) {
+    await post('/api/studio/prepare', { empty });
+  }
+  async function closeCall() {
+    const call = desk?.sharing?.call;
+    if (!call) throw new AccessLost('access_revoked');
+    await post('/api/studio/close', { id: call.id, revision: call.revision });
+    generation.current++;
+    setDesk((old) => (old?.call === call.id ? undefined : old));
+  }
+
   return {
     config,
     configure,
@@ -146,8 +290,20 @@ export function useStation(home = false) {
     offline: feedLost || (pollDesk && deskLost),
     error,
     setError,
-    busy,
+    busy: busy.has('control'),
+    mixBusy: busy.has('mix'),
+    guestsBusy: busy.has('guests'),
+    viewersBusy: busy.has('viewers'),
     execute,
-    updateDesk,
+    setMix: (mix: Mix) => updateDesk('/api/studio/mix', mix),
+    record: (id: string, start: boolean) =>
+      updateDesk('/api/studio/' + id + '/record', { start }),
+    share,
+    ended,
+    login,
+    stopBroadcast,
+    startBroadcast,
+    prepareBroadcast,
+    closeCall,
   };
 }

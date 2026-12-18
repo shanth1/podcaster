@@ -2,8 +2,11 @@ package program
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -122,6 +125,141 @@ func TestAllowEmptyAndFailureCode(t *testing.T) {
 		t.Fatal("failure code lost", err)
 	}
 	cancel()
+}
+
+func TestParticipantsAndConfigure(t *testing.T) {
+	b := New("url", "key", t.TempDir(), func() (string, error) { return "ticket", nil })
+	initial, _, _ := b.Snapshot()
+	if initial.Revision != 1 || !maps.Equal(initial.Levels, map[string]int32{"host": 100}) {
+		t.Fatal("invalid initial mix", initial)
+	}
+	initial.Levels["host"] = 0
+	current, _, _ := b.Snapshot()
+	if current.Levels["host"] != 100 {
+		t.Fatal("snapshot aliases participant levels")
+	}
+	if !b.EnsureParticipant("guest-b") || !b.EnsureParticipant("guest-a") {
+		t.Fatal("valid guests rejected")
+	}
+	revision, _, _ := b.Snapshot()
+	if !b.EnsureParticipant("guest-a") || !b.EnsureParticipant("host") {
+		t.Fatal("ensure must be idempotent")
+	}
+	if after, _, _ := b.Snapshot(); after.Revision != revision.Revision {
+		t.Fatal("idempotent ensure changed revision")
+	}
+	if b.EnsureParticipant("guest") || b.EnsureParticipant("guest-") || b.EnsureParticipant("other") {
+		t.Fatal("invalid participant accepted")
+	}
+
+	b.current = &session{id: "run", lease: "lease"}
+	job, err := b.Poll(t.Context(), &wire.Worker{Id: "worker"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(job.Levels) != 3 || job.Levels[0].Identity != "host" || job.Levels[1].Identity != "guest-a" || job.Levels[2].Identity != "guest-b" {
+		t.Fatal("participant order is not deterministic", job.Levels)
+	}
+	for _, level := range job.Levels {
+		if level.Gain != 100 {
+			t.Fatal("new participant gain is not 100", level)
+		}
+	}
+
+	levels := map[string]int32{"host": 75, "guest-a": 0, "guest-b": 200}
+	if b.Configure(Mix{Scene: "grid", Levels: levels, Revision: revision.Revision - 1}) {
+		t.Fatal("stale revision accepted")
+	}
+	for _, invalid := range []Mix{
+		{Scene: "grid", Levels: map[string]int32{"host": 100, "guest-a": 100, "guest-impostor": 100}, Revision: revision.Revision},
+		{Scene: "missing", Levels: levels, Revision: revision.Revision},
+		{Scene: "grid", Revision: revision.Revision},
+		{Scene: "grid", Levels: map[string]int32{"guest-a": 100}, Revision: revision.Revision},
+		{Scene: "grid", Levels: map[string]int32{"host": 100, "guest": 100}, Revision: revision.Revision},
+		{Scene: "grid", Levels: map[string]int32{"host": -1}, Revision: revision.Revision},
+		{Scene: "grid", Levels: map[string]int32{"host": 201}, Revision: revision.Revision},
+	} {
+		if b.Configure(invalid) {
+			t.Fatal("invalid configuration accepted", invalid)
+		}
+	}
+	tooMany := map[string]int32{"host": 100}
+	for i := 0; i < maxParticipants; i++ {
+		tooMany[fmt.Sprintf("guest-%02d", i)] = 100
+	}
+	if b.Configure(Mix{Scene: "grid", Levels: tooMany, Revision: revision.Revision}) {
+		t.Fatal("participant limit not enforced")
+	}
+	if !b.Configure(Mix{Scene: "inset", Levels: levels, Revision: revision.Revision}) {
+		t.Fatal("valid configuration rejected")
+	}
+	levels["host"] = 200
+	configured, _, _ := b.Snapshot()
+	if configured.Scene != "inset" || configured.Revision != revision.Revision+1 || !maps.Equal(configured.Levels, map[string]int32{"host": 75, "guest-a": 0, "guest-b": 200}) {
+		t.Fatal("configuration not applied as a full snapshot", configured)
+	}
+	job, err = b.Poll(t.Context(), &wire.Worker{Id: "worker"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, level := range job.Levels {
+		if level.Gain != configured.Levels[level.Identity] {
+			t.Fatal("worker received the wrong participant gain", level)
+		}
+	}
+
+	revision = configured
+	if b.RemoveParticipant("host") || b.RemoveParticipant("guest") {
+		t.Fatal("required host or invalid identity removed")
+	}
+	if !b.RemoveParticipant("guest-a") || !b.RemoveParticipant("guest-a") {
+		t.Fatal("remove must be idempotent")
+	}
+	after, _, _ := b.Snapshot()
+	if after.Revision != revision.Revision+1 || maps.Equal(after.Levels, revision.Levels) || len(after.Levels) != 2 {
+		t.Fatal("guest removal did not update the mix exactly once", after)
+	}
+}
+
+func TestParticipantLimitAndConcurrentUpdates(t *testing.T) {
+	b := New("url", "key", t.TempDir(), func() (string, error) { return "ticket", nil })
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			if !b.EnsureParticipant("guest-shared") {
+				t.Error("concurrent ensure failed")
+			}
+		})
+	}
+	wg.Wait()
+	mix, _, _ := b.Snapshot()
+	if mix.Revision != 2 {
+		t.Fatal("concurrent ensure produced duplicate revisions", mix.Revision)
+	}
+	for i := 1; i < maxParticipants-1; i++ {
+		if !b.EnsureParticipant(fmt.Sprintf("guest-%02d", i)) {
+			t.Fatal("participant below limit rejected", i)
+		}
+	}
+	before, _, _ := b.Snapshot()
+	if b.EnsureParticipant("guest-overflow") {
+		t.Fatal("participant above limit accepted")
+	}
+	if after, _, _ := b.Snapshot(); after.Revision != before.Revision {
+		t.Fatal("rejected participant changed revision")
+	}
+	for range 8 {
+		wg.Go(func() {
+			if !b.RemoveParticipant("guest-shared") {
+				t.Error("concurrent remove failed")
+			}
+		})
+	}
+	wg.Wait()
+	after, _, _ := b.Snapshot()
+	if after.Revision != before.Revision+1 {
+		t.Fatal("concurrent remove produced duplicate revisions", after.Revision)
+	}
 }
 
 func TestRecordingFailure(t *testing.T) {

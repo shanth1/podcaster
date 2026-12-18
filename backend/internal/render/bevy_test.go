@@ -8,7 +8,7 @@ import (
 	"github.com/shanth1/podcaster/station/internal/scenes"
 )
 
-func bevyFixture(t testing.TB) (*compositor, [2]*frame, []byte) {
+func bevyFixture(t testing.TB) (*compositor, []*frame, []byte) {
 	t.Helper()
 	path := os.Getenv("BEVY_RENDERER")
 	if path == "" {
@@ -16,7 +16,7 @@ func bevyFixture(t testing.TB) (*compositor, [2]*frame, []byte) {
 	}
 	c := newCompositor(t.Context(), path)
 	t.Cleanup(c.close)
-	src := [2]*frame{{bytes.Repeat([]byte{63}, width*height*3/2), width, height}, {bytes.Repeat([]byte{190}, width*height*3/2), width, height}}
+	src := []*frame{{bytes.Repeat([]byte{63}, width*height*3/2), width, height}, {bytes.Repeat([]byte{190}, width*height*3/2), width, height}}
 	return c, src, make([]byte, width*height*3/2)
 }
 
@@ -42,8 +42,28 @@ func TestBevyStartFailure(t *testing.T) {
 	defer c.close()
 	scene, _ := scenes.Find("cube")
 	out := make([]byte, width*height*3/2)
-	if c.draw(out, scene, [2]*frame{}, 0) || out[0] != 38 {
+	if c.draw(out, scene, []*frame{}, 0) || out[0] != 38 {
 		t.Fatal("expected CPU grid")
+	}
+}
+
+func TestMoreThanTwoSourcesUseDynamicCPUGrid(t *testing.T) {
+	c := newCompositor(t.Context(), "")
+	defer c.close()
+	sources := []*frame{
+		{bytes.Repeat([]byte{63}, 24), 4, 4},
+		{bytes.Repeat([]byte{103}, 24), 4, 4},
+		{bytes.Repeat([]byte{143}, 24), 4, 4},
+		{bytes.Repeat([]byte{183}, 24), 4, 4},
+	}
+	out := make([]byte, width*height*3/2)
+	if c.draw(out, scenes.Scene{}, sources, 0) {
+		t.Fatal("multi-participant CPU fallback was not reported")
+	}
+	for i, source := range sources {
+		if !bytes.Contains(out[:width*height], source.pixels[:1]) {
+			t.Fatal("source missing from dynamic CPU grid", i)
+		}
 	}
 }
 

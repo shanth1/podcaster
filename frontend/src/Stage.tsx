@@ -1,34 +1,16 @@
+import { AudioLevel } from './AudioLevel';
 import { Action } from './signaliki/controls';
 import { t } from './language';
 import { useEffect, useRef, useState } from 'react';
-import { names } from './api';
+import { names } from './roles';
 import type { Source } from './media';
 
-function MicrophoneLevel({ stream }: { stream: MediaStream }) {
-  const meter = useRef<HTMLMeterElement>(null);
-  useEffect(() => {
-    if (!window.AudioContext) return;
-    const context = new AudioContext();
-    const analyser = context.createAnalyser();
-    analyser.fftSize = 1024;
-    context.createMediaStreamSource(stream).connect(analyser);
-    const samples = new Float32Array(analyser.fftSize);
-    const timer = window.setInterval(() => {
-      analyser.getFloatTimeDomainData(samples);
-      const peak = samples.reduce((max, x) => Math.max(max, Math.abs(x)), 0);
-      if (meter.current) meter.current.value = Math.sqrt(peak);
-    }, 80);
-    return () => {
-      clearInterval(timer);
-      void context.close();
-    };
-  }, [stream]);
-  return (
-    <meter
-      ref={meter}
-      aria-label={t('Уровень микрофона', 'Microphone level')}
-    />
-  );
+function participantName(source: Source) {
+  if (source.role === 'host') return names.host;
+  const suffix = source.id.startsWith('guest-')
+    ? source.id.slice(6, 10).toUpperCase()
+    : '';
+  return names.guest + (suffix ? ' ' + suffix : '');
 }
 
 export function Tile({
@@ -42,41 +24,120 @@ export function Tile({
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const [blocked, setBlocked] = useState(false);
+  const [stalled, setStalled] = useState(false);
   useEffect(() => {
     const player = video.current!;
     player.srcObject = source.stream;
     let active = true;
-    player
-      .play()
-      .then(() => {
-        if (active) setBlocked(false);
-      })
-      .catch(() => {
-        if (active) setBlocked(true);
-      });
+    let previousTime = 0;
+    const play = () => {
+      player
+        .play()
+        .then(() => {
+          if (active) {
+            setBlocked(false);
+            setStalled(false);
+          }
+        })
+        .catch(() => {
+          if (active) setBlocked(true);
+        });
+    };
+    const waiting = () => setStalled(true);
+    const playing = () => setStalled(false);
+    player.addEventListener('waiting', waiting);
+    player.addEventListener('stalled', waiting);
+    player.addEventListener('playing', playing);
+    play();
+    let frozen = 0;
+    const resume = () => {
+      if (
+        document.hidden ||
+        !active ||
+        source.cameraMuted ||
+        !source.stream.getVideoTracks().length
+      )
+        return;
+      previousTime = -1;
+      frozen = 0;
+      play();
+    };
+    document.addEventListener('visibilitychange', resume);
+    const watchdog = window.setInterval(() => {
+      if (
+        !active ||
+        document.hidden ||
+        source.cameraMuted ||
+        !source.stream.getVideoTracks().length
+      )
+        return;
+      const frames =
+        player.getVideoPlaybackQuality?.().totalVideoFrames ||
+        player.currentTime;
+      frozen = frames === previousTime ? frozen + 1 : 0;
+      if (frozen === 1) {
+        player.srcObject = source.stream;
+        play();
+      }
+      setStalled(frozen > 1);
+      previousTime = frames;
+    }, 2000);
     return () => {
       active = false;
+      document.removeEventListener('visibilitychange', resume);
+      clearInterval(watchdog);
+      player.removeEventListener('waiting', waiting);
+      player.removeEventListener('stalled', waiting);
+      player.removeEventListener('playing', playing);
       player.srcObject = null;
     };
-  }, [source.stream]);
+  }, [source.stream, source.cameraMuted]);
+  const name = participantName(source);
   return (
-    <div className="tile" data-person={source.id}>
+    <div className="tile" data-person={source.id} data-quality={source.quality}>
       <video
         ref={video}
         autoPlay
         playsInline
         muted={local || muted}
-        title={names[source.id]}
+        title={name}
+        aria-label={name}
       />
-      {!source.stream.getVideoTracks().length && (
-        <div className="audioOnly">◉ {t('Только звук', 'Audio only')}</div>
+      {(source.cameraMuted || !source.stream.getVideoTracks().length) && (
+        <div className="audioOnly">
+          <span aria-hidden="true">◉</span>{' '}
+          {t('Камера выключена', 'Camera off')}
+        </div>
       )}
-      <span>
-        {names[source.id]}
-        {local ? t(' · Вы', ' · You') : ''}
-        {local && source.stream.getAudioTracks().length > 0 && (
-          <MicrophoneLevel stream={source.stream} />
+      {stalled && !source.cameraMuted && (
+        <div className="notice" role="status">
+          {t('Видеосигнал приостановлен', 'Video signal stalled')}
+        </div>
+      )}
+      <span className="participant-label">
+        <b>
+          {name}
+          {local ? t(' · Вы', ' · You') : ''}
+        </b>
+        {source.micMuted && (
+          <small
+            role="img"
+            aria-label={t('Микрофон выключен', 'Microphone off')}
+          >
+            ◌ {t('Без звука', 'Muted')}
+          </small>
         )}
+        {(source.quality === 'poor' || source.quality === 'lost') && (
+          <small role="status">! {t('Слабая связь', 'Weak connection')}</small>
+        )}
+        {local &&
+          !source.micMuted &&
+          source.stream.getAudioTracks().length > 0 && (
+            <AudioLevel
+              stream={source.stream}
+              label={t('Вход микрофона', 'Microphone input')}
+            />
+          )}
       </span>
       {blocked && (
         <Action

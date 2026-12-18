@@ -10,9 +10,9 @@ import (
 func TestRoleGrants(t *testing.T) {
 	secret := rand.Text() + rand.Text()
 	b := New("http://localhost", "station", secret)
-	for _, role := range []string{"renderer", "host", "guest"} {
-		t.Run(role, func(t *testing.T) {
-			raw, err := b.Token("abc", role)
+	for _, test := range []struct{ identity, role string }{{"renderer", "renderer"}, {"host", "host"}, {"guest-member-a", "guest"}, {"guest-member-b", "guest"}} {
+		t.Run(test.identity, func(t *testing.T) {
+			raw, err := b.Token("abc", test.identity, test.role)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -28,16 +28,18 @@ func TestRoleGrants(t *testing.T) {
 			if g.Room != "call-abc" || !g.RoomJoin || g.RoomAdmin || g.RoomCreate || !*g.CanSubscribe || *g.CanPublishData {
 				t.Fatal("unexpected room permissions")
 			}
-			if role == "renderer" {
+			if test.role == "renderer" {
 				if *g.CanPublish || len(g.CanPublishSources) != 0 || grants.Identity != "renderer" {
 					t.Fatal("unexpected renderer grant")
 				}
-			} else if !*g.CanPublish || len(g.CanPublishSources) != 2 || grants.Identity != role {
+			} else if !*g.CanPublish || len(g.CanPublishSources) != 2 || grants.Identity != test.identity {
 				t.Fatal("invalid speaker grant")
 			}
 		})
 	}
-	if _, err := b.Token("abc", "viewer"); err == nil {
-		t.Fatal("accepted invalid role")
+	for _, test := range []struct{ identity, role string }{{"viewer", "viewer"}, {"guest", "guest"}, {"other", "host"}, {"host", "renderer"}} {
+		if _, err := b.Token("abc", test.identity, test.role); err == nil {
+			t.Fatalf("accepted invalid identity %q for role %q", test.identity, test.role)
+		}
 	}
 }

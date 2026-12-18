@@ -20,7 +20,7 @@ export function Home() {
       : currentPhase;
   const locked = config && !config.access;
   const mix = !offline && config?.authorized ? desk?.mix : undefined;
-  const levels = mix && [mix.host, mix.guest];
+  const levels = mix && Object.values(mix.levels);
   const count = levels?.filter((value) => value > 0).length;
   const recording = !!mix && desk?.record === 'writing';
   const names = {
@@ -59,16 +59,16 @@ export function Home() {
       status:
         count === undefined
           ? t('Ведущий и гость', 'Host & guest')
-          : t('Микс ', 'Mix ') + count + '/2',
+          : t('Микс ', 'Mix ') + count + '/' + levels?.length,
       indicators: recording ? (
         <span className="recording">
           <Indicator state="active" label="REC" />
         </span>
       ) : count !== undefined ? (
         <SegmentMeter
-          max={2}
+          max={levels?.length ?? 1}
           value={count}
-          segments={2}
+          segments={levels?.length ?? 1}
           label={t('Каналы в миксе', 'Channels in mix')}
         />
       ) : undefined,

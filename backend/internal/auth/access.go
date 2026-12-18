@@ -17,6 +17,7 @@ import (
 )
 
 type Invitation struct {
+	ID      string    `json:"id"`
 	Code    string    `json:"code"`
 	Pin     string    `json:"pin"`
 	Expires time.Time `json:"expires"`
@@ -27,7 +28,7 @@ func Issue() (Invitation, error) {
 	if err != nil {
 		return Invitation{}, err
 	}
-	return Invitation{Code: rand.Text(), Pin: fmt.Sprintf("%08d", n), Expires: time.Now().Add(10 * time.Minute)}, nil
+	return Invitation{ID: rand.Text(), Code: rand.Text(), Pin: fmt.Sprintf("%08d", n), Expires: time.Now().Add(10 * time.Minute)}, nil
 }
 
 func (i Invitation) Accept(value string) bool {
@@ -47,6 +48,19 @@ func Valid(key, role, value string) bool {
 	n, err := strconv.ParseInt(stamp, 10, 64)
 	expires := time.Unix(n, 0)
 	return key != "" && ok && err == nil && time.Now().Before(expires) && Equal(Session(key, role, expires), value)
+}
+
+// Bind an opaque browser credential to a public ID. IDs alone never grant access.
+func Bind(key, scope, id string) string {
+	return id + "." + Session(key, scope+":"+id, time.Now().Add(7*24*time.Hour))
+}
+
+func BoundID(key, scope, value string) string {
+	id, sig, ok := strings.Cut(value, ".")
+	if !ok || id == "" || !Valid(key, scope+":"+id, sig) {
+		return ""
+	}
+	return id
 }
 
 // Pair consumes a locally issued, short-lived owner code. Call under the login lock.

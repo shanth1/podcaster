@@ -3,9 +3,12 @@ import os
 from playwright.sync_api import expect, sync_playwright
 
 with sync_playwright() as p:
-    browser = p.chromium.launch(channel=os.getenv("BROWSER_CHANNEL") or None, args=[
+    args = [
         "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
-    ])
+    ]
+    if os.getenv("LAN_TEST_SPKI"):
+        args.append("--ignore-certificate-errors-spki-list=" + os.environ["LAN_TEST_SPKI"])
+    browser = p.chromium.launch(channel=os.getenv("BROWSER_CHANNEL") or None, args=args)
     tab = browser.new_page()
     tab.set_default_timeout(8000)
     tab.add_init_script("""
@@ -16,6 +19,8 @@ with sync_playwright() as p:
             const kind = constraints.audio ? "audio" : "video";
             const failure = window.errors[kind];
             if (failure) throw new DOMException("", failure);
+            if (kind === "video" && window.delayVideo)
+                await new Promise(resolve => window.resumeVideo = resolve);
             const stream = await native(constraints);
             window.opened.push(...stream.getTracks());
             return stream;
@@ -49,5 +54,14 @@ with sync_playwright() as p:
     assert tab.evaluate("opened[2].readyState === 'live'")
     click("Отключить устройства")
     tab.wait_for_function("opened.every(t => t.readyState === 'ended')")
+    tab.evaluate("delete window.errors.video; window.delayVideo=true")
+    click("Включить камеру и звук")
+    tab.wait_for_function("window.resumeVideo && opened.at(-1).readyState==='live'")
+    click("Отменить")
+    tab.wait_for_function("opened.every(t=>t.readyState==='ended')")
+    count = tab.evaluate("opened.length")
+    tab.evaluate("window.resumeVideo()")
+    tab.wait_for_function("n=>opened.length>n && opened.every(t=>t.readyState==='ended')",arg=count)
+    expect(tab.locator(".tile video")).to_have_count(0)
     browser.close()
     print("Capture errors, partial access, device replacement and release OK")

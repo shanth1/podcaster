@@ -44,6 +44,8 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	s.changes.Lock()
+	defer s.changes.Unlock()
 	current, _, _ := s.runs.Snapshot(s.cfg.Room)
 	var st broadcast.State
 	var err error
@@ -73,6 +75,8 @@ func (s *Server) prepare(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	s.changes.Lock()
+	defer s.changes.Unlock()
 	if s.bus.RendererStatus() != "healthy" {
 		httpapi.Error(w, 503, "renderer_unavailable")
 		return
@@ -109,11 +113,12 @@ func (s *Server) mix(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) desk(w http.ResponseWriter, r *http.Request) {
 	m, v, state := s.bus.Snapshot()
-	result := map[string]any{"mix": m, "viewers": v, "record": state, "call": s.call.Load()}
+	result := map[string]any{"mix": m, "viewers": v, "record": state, "call": s.call.ID()}
 	if s.isHost(r) {
-		s.mu.Lock()
-		result["guestActive"] = s.guestID != ""
-		s.mu.Unlock()
+		call := s.call.Snapshot()
+		result["participants"] = call.Guests
+		result["callRevision"] = call.Revision
+		result["sharing"] = map[string]any{"call": call, "viewers": s.viewers.Snapshot(), "permanentKey": s.cfg.WatchKey != ""}
 		result["renderer"] = s.bus.RendererStatus()
 	}
 	httpapi.JSON(w, 200, result)

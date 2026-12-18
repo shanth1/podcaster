@@ -1,4 +1,4 @@
-import { post, type Config } from './api';
+import type { Config } from './api';
 import { t } from './language';
 import { Action } from './signaliki/controls';
 import { Indicator } from './signaliki/indicators';
@@ -7,6 +7,7 @@ import { Mixer } from './Mixer';
 import { Archive } from './Archive';
 import { Program } from './Program';
 import { ViewerAccess } from './Sharing';
+import { MediaFrame } from './signaliki/surface';
 
 type Props = {
   station: ReturnType<typeof useStation>;
@@ -30,9 +31,11 @@ export function RecordingStatus({ state }: { state?: string }) {
             ? 'unknown'
             : writing
               ? 'active'
-              : state === 'failed'
-                ? 'fault'
-                : 'idle'
+              : saving
+                ? 'update'
+                : state === 'failed'
+                  ? 'fault'
+                  : 'idle'
         }
         label={
           state === undefined
@@ -101,7 +104,7 @@ export function Desk({
   monitor,
   setMonitor,
 }: Props) {
-  const { run, desk, offline, execute, updateDesk } = station;
+  const { run, desk, offline, execute } = station;
   const phase = run?.phase;
   const live = phase === 'live';
   const publicActive = live || phase === 'starting';
@@ -110,7 +113,7 @@ export function Desk({
   const stopping = phase === 'stopping';
   const writing = desk?.record === 'writing';
   const saving = desk?.record === 'saving';
-  const programRun = (live || phase === 'ready') ? run?.runId : undefined;
+  const programRun = live || phase === 'ready' ? run?.runId : undefined;
 
   function stop() {
     if (!run?.runId) return;
@@ -129,7 +132,7 @@ export function Desk({
             'End the broadcast for all viewers? The call will continue.'
           );
     if (window.confirm(question))
-      void execute(() => post('/api/studio/' + run.runId + '/stop'));
+      void execute(() => station.stopBroadcast(run.runId!));
   }
 
   return (
@@ -160,31 +163,43 @@ export function Desk({
       )}
       {programRun && (
         <>
-          <h2>
-            {monitor
-              ? t('Контроль программы · звук включён', 'Program monitor · audio on')
-              : live
-                ? t('Программа · в эфире · без звука', 'Program · live · muted')
-                : t('Предпросмотр · не в эфире · без звука', 'Preview · private · muted')}
-          </h2>
-          <div className="screen">
-            <Program
-              key={programRun}
-              run={programRun}
-              preview
-              muted={!monitor}
-              onMutedChange={(muted) => setMonitor(!muted)}
+          <div className="strip">
+            <h2>
+              {live
+                ? t('Программа', 'Program')
+                : t('Приватный предпросмотр', 'Private preview')}
+            </h2>
+            <Indicator
+              state={live ? 'active' : 'idle'}
+              label={live ? t('В эфире', 'Live') : t('Не в эфире', 'Not live')}
             />
+            <span className="sl-meta">
+              {monitor
+                ? t('Контроль звука включён', 'Audio monitor on')
+                : t('Без звука', 'Muted')}
+            </span>
           </div>
+          <MediaFrame
+            className="screen"
+            frame={
+              <Program
+                key={programRun}
+                run={programRun}
+                preview
+                muted={!monitor}
+                onMutedChange={(muted) => setMonitor(!muted)}
+              />
+            }
+          />
           <p className="hint">
             {monitor
               ? t(
-                  'Вы слышите именно микс программы с задержкой HLS. Сырой звук собеседника временно выключен. Используйте наушники.',
-                  'You are hearing the actual program mix with HLS delay. Raw partner audio is temporarily muted. Use headphones.'
+                  'Фактический HLS-микс с задержкой. Звук звонка временно выключен. Используйте наушники.',
+                  'Actual HLS mix with delay. Call audio is temporarily muted. Use headphones.'
                 )
               : t(
-                  'Для проверки громкости включите «Слушать программу». Звук в разделе «Связь» остаётся сырым и не показывает микс.',
-                  'Use Monitor program to check levels. Call audio remains raw and does not represent the mix.'
+                  'Включите контроль программы для проверки итогового микса.',
+                  'Enable program monitor to check the final mix.'
                 )}
           </p>
         </>
@@ -201,10 +216,10 @@ export function Desk({
         <Mixer
           config={config}
           desk={desk}
-          busy={blocked}
+          busy={blocked || station.mixBusy}
           live={outputActive}
           offline={offline}
-          update={(mix) => execute(() => updateDesk('/api/studio/mix', mix))}
+          update={(mix) => execute(() => station.setMix(mix), 'mix')}
         />
       )}
       {phase === 'failed' && <p role="alert">{failureMessage(run?.failure)}</p>}
@@ -270,13 +285,7 @@ export function Desk({
           <Action
             variant={writing ? 'secondary' : 'primary'}
             disabled={blocked || saving || !run.runId}
-            onClick={() =>
-              execute(() =>
-                updateDesk('/api/studio/' + run.runId + '/record', {
-                  start: !writing,
-                })
-              )
-            }
+            onClick={() => execute(() => station.record(run.runId!, !writing))}
           >
             {writing
               ? t('● Остановить запись', '● Stop recording')
@@ -292,8 +301,8 @@ export function Desk({
       {!publicActive && !previewActive && !stopping && !canStart && (
         <p>
           {t(
-            'Для эфира с вашим сигналом включите камеру или микрофон в разделе «Связь». Без устройств выберите «Эфир без звонка».',
-            'To broadcast your input, enable a camera or microphone in Call. Without devices, choose Broadcast without call.'
+            'Чтобы передать свой сигнал, войдите в звонок.',
+            'Join the call to broadcast your input.'
           )}
         </p>
       )}
@@ -305,7 +314,13 @@ export function Desk({
           )}
         </p>
       )}
-      <ViewerAccess busy={blocked} execute={execute} />
+      {desk?.sharing && (
+        <ViewerAccess
+          busy={blocked || station.viewersBusy}
+          sharing={desk.sharing}
+          share={station.share}
+        />
+      )}
       <Archive state={desk?.record} />
     </section>
   );

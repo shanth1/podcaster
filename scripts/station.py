@@ -80,7 +80,7 @@ def environment(s):
                SIGNAL_PORT=str(port), DEV_BIND=bind, DEV_LOOPBACK='0' if lan else '1',
                DEV_UID=str(os.getuid()), DEV_GID=str(os.getgid()), DEV_RECORDINGS=cfg['recordings'],
                DEV_TLS=str(ROOT / s['tls']), STATION_LAN_DIR='/tls' if lan else '',
-               LIVEKIT_URL='wss://' + s['domain'] + ':' + str(cfg['port']) if lan else f'ws://127.0.0.1:{port}')
+               LIVEKIT_URL='wss://' + s['domain'] + ':' + str(cfg['port']) if lan else f'ws://127.0.0.1:{cfg["port"]}')
     if cfg['native']:
         env.pop('STATION_LAN_DIR', None)
         env.pop('DEV_LOOPBACK', None)
@@ -290,8 +290,12 @@ def main(action):
     os.chdir(ROOT)
     os.umask(0o077)
     RUNTIME.mkdir(parents=True, exist_ok=True)
-    lock = (RUNTIME / 'lock').open('a')
-    fcntl.flock(lock, fcntl.LOCK_EX)
+    with (RUNTIME / 'lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        dispatch(action, lock)
+
+
+def dispatch(action, lock):
     s = json.loads(STATE.read_text()) if STATE.exists() else None
     if action == 'status':
         status(s)

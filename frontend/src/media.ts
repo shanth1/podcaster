@@ -1,13 +1,65 @@
-import { Room, RoomEvent, Track } from 'livekit-client';
+import {
+  ConnectionQuality,
+  DisconnectReason,
+  Room,
+  RoomEvent,
+  Track,
+} from 'livekit-client';
 import type { Ticket } from './api';
 
-export type Source = { id: 'host' | 'guest'; stream: MediaStream };
+export type ParticipantRole = 'host' | 'guest';
+export type EndReason =
+  | 'kicked'
+  | 'call_closed'
+  | 'publisher_transferred'
+  | 'network_failed'
+  | 'access_revoked';
+export type ConnectionPhase =
+  | 'idle'
+  | 'joining'
+  | 'connected'
+  | 'reconnecting'
+  | 'ended';
+export type Source = {
+  id: string;
+  role: ParticipantRole;
+  stream: MediaStream;
+  local?: boolean;
+  micMuted: boolean;
+  cameraMuted: boolean;
+  quality: ConnectionQuality | 'unknown';
+};
 export type Stage = { sources: Source[] };
 export const emptyStage: Stage = { sources: [] };
 
 export function release(stream: MediaStream | null) {
   stream?.getTracks().forEach((track) => track.stop());
 }
+
+export function participantRole(identity: string): ParticipantRole | undefined {
+  if (identity === 'host') return 'host';
+  if (identity.startsWith('guest-') && identity.length > 6) return 'guest';
+  return undefined;
+}
+
+function disconnectReason(reason?: DisconnectReason): EndReason {
+  switch (reason) {
+    case DisconnectReason.PARTICIPANT_REMOVED:
+      return 'kicked';
+    case DisconnectReason.ROOM_DELETED:
+      return 'call_closed';
+    case DisconnectReason.DUPLICATE_IDENTITY:
+      return 'publisher_transferred';
+    default:
+      return 'network_failed';
+  }
+}
+
+type SessionEvents = {
+  update: (stage: Stage) => void;
+  connection: (phase: 'joining' | 'connected' | 'reconnecting') => void;
+  ended: (reason: EndReason) => void;
+};
 
 export class Session {
   private room = new Room({ disconnectOnPageLeave: true });
@@ -16,18 +68,26 @@ export class Session {
 
   constructor(
     public readonly call: string,
-    private readonly update: (s: Stage) => void,
-    private readonly lost: () => void
+    private readonly events: SessionEvents
   ) {
     this.room
       .on(RoomEvent.TrackSubscribed, this.refresh)
       .on(RoomEvent.TrackUnsubscribed, () => queueMicrotask(this.refresh))
       .on(RoomEvent.TrackUnpublished, () => queueMicrotask(this.refresh))
+      .on(RoomEvent.TrackMuted, this.refresh)
+      .on(RoomEvent.TrackUnmuted, this.refresh)
       .on(RoomEvent.ParticipantConnected, this.refresh)
       .on(RoomEvent.ParticipantDisconnected, this.refresh)
-      .on(RoomEvent.Reconnected, this.refresh)
-      .on(RoomEvent.Disconnected, () => {
-        if (!this.closed) this.lost();
+      .on(RoomEvent.ConnectionQualityChanged, this.refresh)
+      .on(RoomEvent.Reconnecting, () => {
+        if (!this.closed) this.events.connection('reconnecting');
+      })
+      .on(RoomEvent.Reconnected, () => {
+        if (!this.closed) this.events.connection('connected');
+        this.refresh();
+      })
+      .on(RoomEvent.Disconnected, (reason) => {
+        if (!this.closed) this.events.ended(disconnectReason(reason));
       });
   }
 
@@ -35,30 +95,49 @@ export class Session {
     if (this.closed) return;
     const sources: Source[] = [];
     for (const peer of this.room.remoteParticipants.values()) {
-      if (peer.identity !== 'guest' && peer.identity !== 'host') continue;
-      const tracks: MediaStreamTrack[] = [];
-      for (const pub of peer.trackPublications.values()) {
-        if (pub.track) tracks.push(pub.track.mediaStreamTrack);
-      }
-      if (!tracks.length) continue;
-      const previous = this.sources.find((s) => s.id === peer.identity);
+      const role = participantRole(peer.identity);
+      if (!role) continue;
+      const publications = [...peer.trackPublications.values()];
+      const tracks = publications.flatMap((publication) =>
+        publication.track ? [publication.track.mediaStreamTrack] : []
+      );
+      const audio = publications.find(
+        (publication) => publication.kind === Track.Kind.Audio
+      );
+      const video = publications.find(
+        (publication) => publication.kind === Track.Kind.Video
+      );
+      const next: Source = {
+        id: peer.identity,
+        role,
+        stream: new MediaStream(tracks),
+        micMuted: !audio || audio.isMuted,
+        cameraMuted: !video || video.isMuted,
+        quality: peer.connectionQuality || 'unknown',
+      };
+      const previous = this.sources.find(
+        (source) => source.id === peer.identity
+      );
       const attached = previous?.stream.getTracks();
       if (
         previous &&
         attached?.length === tracks.length &&
         tracks.every((track) => attached.includes(track))
       ) {
-        sources.push(previous);
-      } else {
-        sources.push({ id: peer.identity, stream: new MediaStream(tracks) });
+        next.stream = previous.stream;
       }
+      // Participants remain visible with both devices muted.
+      sources.push(next);
     }
-    sources.sort((a, b) => b.id.localeCompare(a.id));
+    sources.sort((a, b) =>
+      a.role === b.role ? a.id.localeCompare(b.id) : a.role === 'host' ? -1 : 1
+    );
     this.sources = sources;
-    this.update({ sources });
+    this.events.update({ sources });
   };
 
   async connect(ticket: Ticket, stream?: MediaStream) {
+    this.events.connection('joining');
     await this.room.connect(ticket.url, ticket.token);
     if (this.closed) {
       await this.room.disconnect(false);
@@ -67,9 +146,13 @@ export class Session {
     if (stream) {
       for (const track of stream.getTracks()) {
         if (this.closed) return;
-        await this.publish(track);
+        const muted = track.kind === 'audio' && !track.enabled;
+        const publication = await this.publish(track);
+        if (muted && !this.closed) await publication.mute();
       }
     }
+    if (this.closed) return;
+    this.events.connection('connected');
     this.refresh();
   }
   publish(track: MediaStreamTrack) {
@@ -82,16 +165,28 @@ export class Session {
     });
   }
   async replace(old: MediaStreamTrack, next: MediaStreamTrack) {
-    const pub = Array.from(
-      this.room.localParticipant.trackPublications.values()
-    ).find((p) => p.track?.mediaStreamTrack === old);
-    if (pub?.track) await pub.track.replaceTrack(next, true);
+    const publication = this.publication(old);
+    if (publication?.track) await publication.track.replaceTrack(next, true);
     else await this.publish(next);
   }
   async unpublish(track: MediaStreamTrack) {
     await this.room.localParticipant.unpublishTrack(track, false);
   }
+  async setMuted(track: MediaStreamTrack, muted: boolean) {
+    const publication = this.publication(track);
+    if (publication) {
+      if (muted) await publication.mute();
+      else await publication.unmute();
+    }
+    track.enabled = !muted;
+  }
+  private publication(track: MediaStreamTrack) {
+    return Array.from(
+      this.room.localParticipant.trackPublications.values()
+    ).find((publication) => publication.track?.mediaStreamTrack === track);
+  }
   close() {
+    if (this.closed) return;
     this.closed = true;
     void this.room.disconnect(false);
   }

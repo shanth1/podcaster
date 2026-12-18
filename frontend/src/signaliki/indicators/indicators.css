@@ -11,17 +11,15 @@
   font: bold 14px/1 var(--mono);
   color: var(--ink);
 }
-.sl-indicator[data-state='active'] b {
+.sl-indicator:is([data-tone='accent'], [data-tone='success']) b {
   color: var(--signal-ink);
-  text-shadow: 0 0 8px currentColor;
-  animation: sl-signal 3.8s ease-in-out infinite alternate;
 }
 .sl-indicator[data-state='update'] b {
   background: var(--accent);
   color: var(--night);
 }
-.sl .sl-indicator[data-state='fault'],
-.sl-indicator[data-state='fault'] b {
+.sl .sl-indicator[data-tone='error'],
+.sl-indicator[data-tone='error'] b {
   color: var(--error);
 }
 .sl-meter {
@@ -38,8 +36,6 @@
 .sl-meter [data-lit='true'] {
   background: var(--signal-ink);
 }
-@keyframes sl-signal {
-  to {
-    text-shadow: 0 0 2px currentColor;
-  }
+.sl-indicator[data-tone='warning'] b {
+  color: color-mix(in srgb, var(--amber) 45%, var(--ink));
 }

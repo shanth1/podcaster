@@ -13,7 +13,9 @@ func TestRunIsolation(t *testing.T) {
 	resolve := func(room, requested string) (string, uint64, bool) {
 		return phase, version, room == "studio" && requested == run
 	}
-	MountRunAPI(mux, []string{"studio"}, func(_ *http.Request, role string) bool { return role == "viewer" }, resolve)
+	MountRunAPI(mux, []string{"studio"}, func(_ *http.Request) (Author, bool) {
+		return Author{ID: "viewer-a", Role: "viewer", Name: "A1B2"}, true
+	}, resolve)
 	send := func(method, path, body string) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -22,7 +24,7 @@ func TestRunIsolation(t *testing.T) {
 		return w
 	}
 	path := func(id string) string { return "/api/rooms/studio/broadcast/" + id + "/messages" }
-	if w := send("POST", path("a"), `{"text":"first","role":"viewer"}`); w.Code != 201 {
+	if w := send("POST", path("a"), `{"text":"first"}`); w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	if w := send("GET", path("a"), ""); w.Code != 200 || !strings.Contains(w.Body.String(), "first") {
@@ -32,13 +34,13 @@ func TestRunIsolation(t *testing.T) {
 	if w := send("GET", path("a"), ""); w.Code != 404 {
 		t.Fatal("stale history remained readable", w.Code)
 	}
-	if w := send("POST", path("a"), `{"text":"wrong run","role":"viewer"}`); w.Code != 409 {
+	if w := send("POST", path("a"), `{"text":"wrong run"}`); w.Code != 409 {
 		t.Fatal("stale write accepted", w.Code)
 	}
 	if w := send("GET", path("b"), ""); w.Code != 200 || strings.Contains(w.Body.String(), "first") || strings.Contains(w.Body.String(), "wrong run") {
 		t.Fatal("history crossed runs", w.Code, w.Body.String())
 	}
-	if w := send("POST", path("b"), `{"text":"second","role":"viewer"}`); w.Code != 201 {
+	if w := send("POST", path("b"), `{"text":"second"}`); w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	phase, version = "live", 3
@@ -53,7 +55,9 @@ func TestRunIsolation(t *testing.T) {
 
 func TestRunRoleValidation(t *testing.T) {
 	mux := http.NewServeMux()
-	MountRunAPI(mux, []string{"studio"}, func(_ *http.Request, role string) bool { return role == "viewer" }, func(_, _ string) (string, uint64, bool) {
+	MountRunAPI(mux, []string{"studio"}, func(_ *http.Request) (Author, bool) {
+		return Author{ID: "viewer-a", Role: "viewer", Name: "A1B2"}, true
+	}, func(_, _ string) (string, uint64, bool) {
 		return "live", 1, true
 	})
 	r := httptest.NewRequest("POST", "/api/rooms/studio/broadcast/a/messages", strings.NewReader(`{"text":"spoof","role":"host"}`))
@@ -79,5 +83,20 @@ func TestBoundedHistory(t *testing.T) {
 	items := list.([]Message)
 	if len(items) != historyLimit || items[0].ID != 3 {
 		t.Fatal(items)
+	}
+}
+
+func TestDelayedPostCannotWriteRetiredRun(t *testing.T) {
+	registry := runChannels{rooms: make(map[string]runChannel)}
+	version := uint64(1)
+	resolve := func(string, string) (string, uint64, bool) { return "live", version, true }
+	old, _ := registry.get("studio", "first", resolve)
+	version++
+	next, _ := registry.get("studio", "second", resolve)
+	if msg := old.postAuthor("late", Author{Role: "viewer"}); msg.ID != 0 {
+		t.Fatal("late write accepted on retired channel")
+	}
+	if msg := next.postAuthor("new", Author{Role: "viewer"}); msg.ID != 1 {
+		t.Fatal("new channel was affected")
 	}
 }

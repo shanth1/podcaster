@@ -6,6 +6,7 @@ const layers = ['shared', 'entities', 'features', 'widgets', 'pages', 'app'];
 
 function allowed(file, specifier) {
   const [root, layer, slice] = file.split('/');
+  if (specifier === 'livekit-client') return file === 'media.ts';
   if (!specifier.startsWith('.')) {
     return root !== 'signaliki' || specifier === 'react';
   }
@@ -33,6 +34,33 @@ function allowed(file, specifier) {
 const violations = [];
 for (const file of globSync('**/*.{tsx,ts,css}', { cwd: 'src' })) {
   const source = readFileSync(join('src', file), 'utf8');
+  if (file.endsWith('.tsx')) {
+    const node = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
+    function inspect(part) {
+      if (
+        (ts.isImportDeclaration(part) || ts.isExportDeclaration(part)) &&
+        part.moduleSpecifier &&
+        ts.isStringLiteral(part.moduleSpecifier) &&
+        /^(api|media)(\.ts)?$/.test(
+          join(dirname(file), part.moduleSpecifier.text)
+        ) &&
+        !(ts.isImportDeclaration(part)
+          ? part.importClause?.isTypeOnly
+          : part.isTypeOnly)
+      ) {
+        violations.push(file + ' → move transport access into a hook');
+      }
+      if (
+        ts.isCallExpression(part) &&
+        (part.expression.getText(node) === 'fetch' ||
+          part.expression.getText(node) === 'window.fetch')
+      ) {
+        violations.push(file + ' → fetch');
+      }
+      ts.forEachChild(part, inspect);
+    }
+    inspect(node);
+  }
   const imports = file.endsWith('.css')
     ? [...source.matchAll(/@import\s+['"]([^'"]+)/g)].map((m) => m[1])
     : ts

@@ -30,8 +30,9 @@ renderer:
 	cd backend && go build -mod=readonly -trimpath -o ../bin/station-render ./cmd/renderer
 simulator:
 	cd backend && CGO_ENABLED=0 go build -trimpath -o ../bin/station-simulator ./cmd/simulator
-test:
+test: frontend-deps
 	cd backend && go test ./... && go test -tags lite ./tests/e2e
+	cd frontend && yarn test
 	python3 -m unittest discover -s tests/scripts
 race:
 	cd backend && go test -race ./...

@@ -87,7 +87,11 @@ func run() error {
 	if watch != "" && (len(watch) < 16 || key == "" || key == watch) {
 		return fmt.Errorf("WATCH_KEY requires 16+ characters and a separate STUDIO_KEY")
 	}
-	bridge := rtc.New(env("LIVEKIT_API", "http://127.0.0.1:17880"), "station", secret)
+	api, err := url.Parse(env("LIVEKIT_API", "http://127.0.0.1:17880"))
+	if err != nil || api.Host == "" || (api.Scheme != "http" && api.Scheme != "https") {
+		return fmt.Errorf("invalid LIVEKIT_API")
+	}
+	bridge := rtc.New(api.String(), "station", secret)
 	app := studio.New(studio.Config{PairDir: os.Getenv("PAIR_DIR"), Web: assets, SignalURL: signalURL, StudioKey: key, WatchKey: watch, Secure: remote, Room: site.Room, Chat: site.Chat}, bridge, env("RENDER_SIGNAL_URL", signalURL), workerKey, env("RECORDINGS_DIR", "recordings"))
 	defer app.Close()
 	rpc, err := net.Listen("tcp", *rpcAddr)
@@ -103,7 +107,7 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	var handler http.Handler = app
+	handler := bridge.Signaling(app, api, app.AcceptSignal)
 	if *lanDir != "" {
 		if domain := os.Getenv("STATION_TLS_DOMAIN"); domain != "" {
 			if domain != u.Hostname() || !strings.HasSuffix(domain, ".ts.net") {
@@ -112,11 +116,6 @@ func run() error {
 		} else if err = lan.Prepare(u.Hostname(), *lanDir); err != nil {
 			return err
 		}
-		api, e := url.Parse(env("LIVEKIT_API", "http://127.0.0.1:18880"))
-		if e != nil || api.Host == "" || (api.Scheme != "http" && api.Scheme != "https") {
-			return fmt.Errorf("invalid LIVEKIT_API")
-		}
-		handler = lan.Handler(app, api)
 	}
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: time.Minute, BaseContext: func(net.Listener) context.Context { return ctx }}
 	done := make(chan error, 3)

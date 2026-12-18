@@ -61,10 +61,18 @@ func (c *compositor) close() {
 	}
 }
 
-func (c *compositor) draw(dst []byte, scene scenes.Scene, sources [2]*frame, n int) bool {
+func (c *compositor) draw(dst []byte, scene scenes.Scene, sources []*frame, n int) bool {
+	// The Bevy v1 protocol has exactly two inputs. Use the adaptive CPU grid
+	// rather than truncating larger calls or sending it a malformed frame.
+	if len(sources) > 2 {
+		paint(dst, scenes.DynamicGrid(len(sources)), sources, n)
+		return false
+	}
+	var pair [2]*frame
+	copy(pair[:], sources)
 	if c.process != nil {
 		timer := time.AfterFunc(1500*time.Millisecond, c.cancel)
-		err := c.exchange(dst, scene, sources, n)
+		err := c.exchange(dst, scene, pair, n)
 		timer.Stop()
 		if err == nil {
 			return true
@@ -81,7 +89,7 @@ func (c *compositor) draw(dst []byte, scene scenes.Scene, sources [2]*frame, n i
 	if c.failed {
 		scene, _ = scenes.Find("grid")
 	}
-	paint(dst, scene, sources, n)
+	paint(dst, scene, pair[:], n)
 	return !c.failed
 }
 

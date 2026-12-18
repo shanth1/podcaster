@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { names, type Desk, type Config, type Mix } from './api';
+import { names } from './roles';
+import type { Desk, Config, Mix } from './api';
 import { t } from './language';
-import { RangeControl } from './signaliki/controls';
-import { Gauge } from './signaliki/instruments';
+import { RangeControl, SelectControl } from './signaliki/controls';
 
 function formatLevel(value: number) {
   if (value === 0) return t('0% · −∞ dB', '0% · −∞ dB');
@@ -28,9 +28,8 @@ function Channel({
   };
   return (
     <div className="channel">
-      <Gauge label={name} value={draft ?? value} max={200} />
       <RangeControl
-        label={t('Громкость', 'Level') + ' · ' + name}
+        label={t('Усиление в программе', 'Program gain') + ' · ' + name}
         max={200}
         step={5}
         value={draft ?? value}
@@ -80,20 +79,18 @@ export function Mixer({
   return (
     <div className="mixer stack">
       <div className="selector">
-        <label>
-          {t('Сцена', 'Scene')}
-          <select
-            value={m.scene}
-            disabled={busy}
-            onChange={(e) => update({ ...m, scene: e.target.value })}
-          >
-            {config.scenes.map((s) => (
-              <option value={s.id} key={s.id}>
-                {t(s.name, s.en)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <SelectControl
+          label={t('Сцена', 'Scene')}
+          value={m.scene}
+          disabled={busy}
+          onChange={(e) => update({ ...m, scene: e.target.value })}
+        >
+          {config.scenes.map((s) => (
+            <option value={s.id} key={s.id}>
+              {t(s.name, s.en)}
+            </option>
+          ))}
+        </SelectControl>
         <small
           className="sl-meta"
           aria-live="polite"
@@ -111,22 +108,33 @@ export function Mixer({
         </small>
       </div>
       <div className="channels">
-        {(['host', 'guest'] as const).map((k) => (
-          <Channel
-            key={k}
-            name={names[k]}
-            value={m[k]}
-            change={(v) => update({ ...m, [k]: v })}
-            busy={busy}
-          />
-        ))}
+        {Object.keys(m.levels)
+          .sort((a, b) =>
+            a === 'host' ? -1 : b === 'host' ? 1 : a.localeCompare(b)
+          )
+          .map((identity) => {
+            const participant = desk.participants?.find(
+              (item) => item.identity === identity
+            );
+            const name =
+              identity === 'host'
+                ? names.host
+                : names.guest +
+                  ' ' +
+                  (participant?.name || identity.slice(6, 10).toUpperCase());
+            return (
+              <Channel
+                key={identity}
+                name={name}
+                value={m.levels[identity]}
+                change={(value) =>
+                  update({ ...m, levels: { ...m.levels, [identity]: value } })
+                }
+                busy={busy}
+              />
+            );
+          })}
       </div>
-      <p>
-        {t(
-          'Перцептивное усиление в эфире и записи. 100% — исходный уровень, 200% — +12 dB. На звук в звонке не влияет.',
-          'Perceptual broadcast and recording gain. 100% is unity, 200% is +12 dB. Call audio stays unchanged.'
-        )}
-      </p>
     </div>
   );
 }

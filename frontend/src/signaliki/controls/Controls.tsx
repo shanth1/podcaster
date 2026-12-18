@@ -37,12 +37,14 @@ export function Segments<T extends string | number>({
   options,
   onChange,
   compact = false,
+  disabled = false,
 }: {
   label: string;
   value?: T;
   options: readonly Option<T>[];
   onChange: (value: T) => void;
   compact?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <div
@@ -55,6 +57,7 @@ export function Segments<T extends string | number>({
         <button
           type="button"
           key={o.value}
+          disabled={disabled}
           lang={o.lang}
           aria-pressed={o.value === value}
           onClick={() => onChange(o.value)}
@@ -66,7 +69,9 @@ export function Segments<T extends string | number>({
   );
 }
 
-type RangeProps = Pick<
+export type ControlVisibility = 'visible' | 'visually-hidden';
+
+export type RangeControlProps = Pick<
   ComponentPropsWithoutRef<'input'>,
   'onPointerUp' | 'onKeyUp' | 'onBlur' | 'onPointerCancel'
 > & {
@@ -78,6 +83,8 @@ type RangeProps = Pick<
   disabled?: boolean;
   onChange: (value: number) => void;
   format?: (value: number) => string;
+  labelVisibility?: ControlVisibility;
+  valueVisibility?: ControlVisibility;
 };
 export function RangeControl({
   label,
@@ -88,13 +95,32 @@ export function RangeControl({
   disabled,
   onChange,
   format = String,
+  labelVisibility = 'visible',
+  valueVisibility = 'visible',
   ...events
-}: RangeProps) {
+}: RangeControlProps) {
   const id = useId();
   return (
     <div className="sl-range">
-      <label htmlFor={id}>{label}</label>
-      <span>{format(value)}</span>
+      <label
+        htmlFor={id}
+        className={
+          labelVisibility === 'visually-hidden'
+            ? 'sl-visually-hidden'
+            : undefined
+        }
+      >
+        {label}
+      </label>
+      <span
+        className={
+          valueVisibility === 'visually-hidden'
+            ? 'sl-visually-hidden'
+            : undefined
+        }
+      >
+        {format(value)}
+      </span>
       <input
         id={id}
         {...events}

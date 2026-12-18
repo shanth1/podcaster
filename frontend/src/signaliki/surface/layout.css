@@ -1,0 +1,91 @@
+.sl .sl-stack,
+.sl .sl-cluster,
+.sl .sl-split-layout {
+  min-width: 0;
+}
+.sl .sl-stack {
+  display: flex;
+  flex-direction: column;
+}
+.sl .sl-cluster {
+  display: flex;
+  align-items: center;
+}
+.sl .sl-cluster[data-wrap='true'] {
+  flex-wrap: wrap;
+}
+.sl .sl-cluster[data-wrap='false'] {
+  flex-wrap: nowrap;
+}
+.sl .sl-cluster[data-align='start'] {
+  align-items: flex-start;
+}
+.sl .sl-cluster[data-align='center'] {
+  align-items: center;
+}
+.sl .sl-cluster[data-align='end'] {
+  align-items: flex-end;
+}
+.sl .sl-cluster[data-align='stretch'] {
+  align-items: stretch;
+}
+.sl .sl-cluster[data-justify='center'] {
+  justify-content: center;
+}
+.sl .sl-cluster[data-justify='end'] {
+  justify-content: flex-end;
+}
+.sl .sl-cluster[data-justify='between'] {
+  justify-content: space-between;
+}
+.sl :is(.sl-stack, .sl-cluster, .sl-split-layout)[data-gap='xs'] {
+  gap: 4px;
+}
+.sl :is(.sl-stack, .sl-cluster, .sl-split-layout)[data-gap='sm'] {
+  gap: 8px;
+}
+.sl :is(.sl-stack, .sl-cluster, .sl-split-layout)[data-gap='md'] {
+  gap: 16px;
+}
+.sl :is(.sl-stack, .sl-cluster, .sl-split-layout)[data-gap='lg'] {
+  gap: 24px;
+}
+.sl .sl-split-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    'main'
+    'aside';
+}
+.sl .sl-split-layout[data-aside='false'] {
+  grid-template-areas: 'main';
+}
+.sl .sl-split-main {
+  grid-area: main;
+  min-width: 0;
+  min-height: 0;
+}
+.sl .sl-split-aside {
+  grid-area: aside;
+  min-width: 0;
+  min-height: 0;
+}
+@media (min-width: 900px) {
+  .sl .sl-split-layout[data-aside='true'] {
+    grid-template-columns: minmax(0, 1.7fr) minmax(340px, 1fr);
+    grid-template-areas: 'main aside';
+    align-items: start;
+  }
+}
+@media (max-width: 899px) {
+  .sl .sl-split-layout[data-compact='main'] > .sl-split-aside,
+  .sl .sl-split-layout[data-compact='aside'] > .sl-split-main {
+    display: none;
+  }
+  .sl .sl-split-layout[data-compact='main'] {
+    grid-template-areas: 'main';
+  }
+  .sl .sl-split-layout[data-compact='aside'] {
+    grid-template-areas: 'aside';
+  }
+}

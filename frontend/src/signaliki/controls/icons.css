@@ -1,0 +1,25 @@
+.sl .sl-icon-action {
+  display: inline-flex;
+  flex: 0 0 44px;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  background: transparent;
+  color: var(--ink);
+}
+.sl .sl-icon-action:enabled:hover,
+.sl .sl-icon-action[aria-pressed='true'] {
+  background: var(--panel);
+}
+.sl .sl-icon-action[aria-pressed='true'] {
+  border-color: var(--signal-ink);
+  color: var(--signal-ink);
+}
+.sl .sl-icon-action svg {
+  display: block;
+  flex: none;
+}

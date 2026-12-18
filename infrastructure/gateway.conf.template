@@ -25,8 +25,8 @@ server {
     resolver 127.0.0.11 valid=10s ipv6=off;
     resolver_timeout 3s;
     client_max_body_size 10M;
-    <RENDER>
-    location / {
+    <EXTRA>
+    location <PATH> {
         set $backend <UPSTREAM>;
         proxy_pass http://$backend;
         proxy_http_version 1.1;

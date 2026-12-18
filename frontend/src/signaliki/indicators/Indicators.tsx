@@ -2,16 +2,36 @@ import './indicators.css';
 
 const marks = { idle: '○', active: '●', update: '+', fault: '!', unknown: '?' };
 export type IndicatorState = keyof typeof marks;
+export type IndicatorTone =
+  | 'neutral'
+  | 'accent'
+  | 'success'
+  | 'warning'
+  | 'error';
+
+const stateTones: Record<IndicatorState, IndicatorTone> = {
+  idle: 'neutral',
+  active: 'accent',
+  update: 'accent',
+  fault: 'error',
+  unknown: 'neutral',
+};
 
 export function Indicator({
   state,
   label,
+  tone,
 }: {
   state: IndicatorState;
   label: string;
+  tone?: IndicatorTone;
 }) {
   return (
-    <span className="sl-indicator sl-meta" data-state={state}>
+    <span
+      className="sl-indicator sl-meta"
+      data-state={state}
+      data-tone={tone ?? stateTones[state]}
+    >
       <b aria-hidden="true">{marks[state]}</b>
       {label}
     </span>

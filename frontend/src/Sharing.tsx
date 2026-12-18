@@ -1,346 +1,303 @@
-import { Action } from './signaliki/controls';
 import { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { post, request } from './api';
+import { Action, IconAction, Segments } from './signaliki/controls';
+import { Stack, Cluster } from './signaliki/surface';
+import type { Offer, Sharing } from './api';
+import type { useStation } from './useStation';
 import { t } from './language';
 
-type Offer = { code: string; pin: string; expires: string };
-type Access = {
-  public: boolean;
-  canRestrict: boolean;
-  hasPass: boolean;
-  guestPending: boolean;
+type AccessProps = {
+  busy: boolean;
+  sharing: Sharing;
+  share: ReturnType<typeof useStation>['share'];
 };
-type Execute = (task: () => Promise<void>) => Promise<void>;
 
-async function copy(value: string) {
+function invitationURL(path: string, offer?: Offer) {
+  return location.origin + path + (offer ? '#' + offer.code : '');
+}
+
+async function copy(url: string) {
   try {
-    await navigator.clipboard.writeText(value);
+    await navigator.clipboard.writeText(url);
     return true;
   } catch {
-    window.prompt(t('Скопируйте ссылку', 'Copy link'), value);
+    window.prompt(t('Скопируйте ссылку', 'Copy link'), url);
     return false;
   }
 }
 
-function useClock(active: boolean) {
+function Invitation({
+  path,
+  offer,
+  revoke,
+  busy,
+  initiallyCopied = false,
+}: {
+  path: string;
+  offer?: Offer;
+  revoke?: () => void;
+  busy: boolean;
+  initiallyCopied?: boolean;
+}) {
+  const [copied, setCopied] = useState(initiallyCopied);
   const [now, setNow] = useState(Date.now);
+  const expires = offer?.expires;
   useEffect(() => {
-    if (!active) return;
+    if (!expires) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [active]);
-  return [now, setNow] as const;
-}
-
-function Invitation({
-  offer,
-  url,
-  now,
-  copied,
-  onCopy,
-  guest,
-  publicAccess = false,
-}: {
-  offer?: Offer;
-  url: string;
-  now: number;
-  copied: boolean;
-  onCopy: () => void;
-  guest: boolean;
-  publicAccess?: boolean;
-}) {
+  }, [expires]);
   const seconds = offer
-    ? Math.max(0, Math.ceil((Date.parse(offer.expires) - now) / 1000))
+    ? Math.ceil((Date.parse(offer.expires) - now) / 1000)
     : 0;
+  if (offer && seconds <= 0)
+    return <p role="status">{t('Срок истёк', 'Expired')}</p>;
+  const url = invitationURL(path, offer);
   return (
-    <>
-      {(offer ? seconds > 0 : publicAccess) && (
-        <div className="shareContent">
-          <QRCodeSVG
-            value={url}
-            size={148}
-            marginSize={4}
-            title={t('QR-код приглашения', 'Invitation QR code')}
-          />
-          <div>
-            {offer && (
-              <>
-                <strong className="pin">
-                  {offer.pin.slice(0, 4)} {offer.pin.slice(4)}
-                </strong>
-                <p>
-                  {guest
-                    ? t('Один вход', 'One use')
-                    : t('Вход зрителей', 'Viewer entry')}{' '}
-                  · {Math.floor(seconds / 60)}:
-                  {String(seconds % 60).padStart(2, '0')}
-                </p>
-              </>
-            )}
-            <p className="hint">{url.split('#')[0]}</p>
-            <Action variant="secondary" onClick={onCopy}>
-              {copied
+    <Cluster className="shareContent" gap="md">
+      <QRCodeSVG
+        value={url}
+        size={132}
+        marginSize={4}
+        title={t('QR-код приглашения', 'Invitation QR code')}
+      />
+      <Stack gap="sm">
+        {offer && (
+          <>
+            <strong className="pin">
+              {offer.pin.slice(0, 4)} {offer.pin.slice(4)}
+            </strong>
+            <span className="sl-meta">
+              {path === '/guest'
+                ? t('Один вход', 'One entry')
+                : t('Вход зрителей', 'Viewer entry')}{' '}
+              · {Math.floor(seconds / 60)}:
+              {String(seconds % 60).padStart(2, '0')}
+            </span>
+          </>
+        )}
+        <Cluster>
+          <IconAction
+            icon={copied ? 'check' : 'copy'}
+            label={
+              copied
                 ? t('Скопировано', 'Copied')
-                : t('Скопировать ссылку', 'Copy link')}
+                : t('Скопировать ссылку', 'Copy link')
+            }
+            onClick={() => void copy(url).then(setCopied)}
+          />
+          {revoke && (
+            <Action variant="quiet" disabled={busy} onClick={revoke}>
+              {t('Отозвать ссылку', 'Revoke link')}
             </Action>
-          </div>
-        </div>
-      )}
-      {offer && seconds === 0 && (
-        <p>{t('Время входа истекло.', 'Invitation expired.')}</p>
-      )}
-    </>
+          )}
+        </Cluster>
+      </Stack>
+    </Cluster>
   );
 }
 
 export function GuestSharing({
   busy,
-  execute,
+  sharing: { call },
+  share,
   close,
   joined,
-  guestActive,
   active,
-}: {
-  busy: boolean;
-  execute: Execute;
-  close: () => Promise<void>;
-  joined: boolean;
-  guestActive: boolean;
-  active: boolean;
-}) {
-  const [guest, setGuest] = useState<Offer>();
-  const [panel, setPanel] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [now, setNow] = useClock(panel);
-  const url = location.origin + '/guest' + (guest ? '#' + guest.code : '');
-
-  useEffect(() => {
-    if (!panel || !guest) return;
-    let current = true;
-    const timer = window.setInterval(() => {
-      void request<Access>('/api/studio/sharing')
-        .then((data) => {
-          if (current && !data.guestPending) {
-            setGuest(undefined);
-            setPanel(false);
-          }
-        })
-        .catch(() => {});
-    }, 3000);
-    return () => {
-      current = false;
-      clearInterval(timer);
-    };
-  }, [panel, guest]);
-
+}: AccessProps & { close: () => void; joined: boolean; active: boolean }) {
+  const [selected, select] = useState('');
+  const [copied, setCopied] = useState('');
+  const full = call.guests.length + call.invitations.length >= call.capacity;
   async function invite() {
-    const next = await post<Offer>('/api/studio/invite');
-    setGuest(next);
-    setNow(Date.now());
-    setPanel(true);
-    setCopied(await copy(location.origin + '/guest#' + next.code));
+    const next = await share('invite');
+    const offer = next?.call.invitations.find(
+      (item) => !call.invitations.some((previous) => previous.id === item.id)
+    );
+    if (!offer) return;
+    if (await copy(invitationURL('/guest', offer))) setCopied(offer.id);
+    select(offer.id);
   }
-
   return (
-    <>
-      <div className="links">
-        <Action
-          variant="secondary"
-          disabled={busy}
-          onClick={() => (guest ? setPanel(true) : execute(invite))}
-        >
-          {guest
-            ? t('Приглашение гостя', 'Guest invitation')
-            : t('Пригласить гостя', 'Invite guest')}
+    <Stack className="sharing" gap="sm">
+      <Cluster className="links" justify="between">
+        <Action variant="secondary" disabled={busy || full} onClick={invite}>
+          {t('Пригласить гостя', 'Invite guest')}
         </Action>
-        {!active && (joined || guestActive) && (
+        <span className="sl-meta">
+          {t('Гости', 'Guests')} · {call.guests.length}/{call.capacity}
+        </span>
+      </Cluster>
+      {call.guests.map((guest) => (
+        <Cluster key={guest.id} justify="between" data-membership={guest.id}>
+          <span>
+            {t('Гость', 'Guest')} {guest.name}
+          </span>
           <Action
             variant="quiet"
             className="danger"
             disabled={busy}
             onClick={() => {
               if (
-                !window.confirm(
+                window.confirm(
                   t(
-                    'Завершить звонок для всех участников и отозвать вход гостя? Доступ зрителей не изменится.',
-                    'End the call for everyone and revoke guest entry? Viewer access will not change.'
+                    `Отключить гостя ${guest.name} и отозвать доступ?`,
+                    `Disconnect guest ${guest.name} and revoke access?`
                   )
                 )
               )
-                return;
-              void execute(async () => {
-                await close();
-                setGuest(undefined);
-                setPanel(false);
-              });
+                void share('kick', { id: guest.id });
             }}
           >
-            {t('Завершить звонок для всех', 'End call for everyone')}
+            {t('Отключить', 'Disconnect')}
           </Action>
-        )}
-      </div>
-      {panel && (
-        <section className="shareBox">
-          <h2>
-            {t('Приглашение гостя', 'Guest invitation')}
-            <Action variant="quiet" onClick={() => setPanel(false)}>
-              {t('Скрыть', 'Hide')}
-            </Action>
-          </h2>
-          {guest && (
-            <Invitation
-              offer={guest}
-              url={url}
-              now={now}
-              copied={copied}
-              guest
-              onCopy={() => {
-                void copy(url).then(setCopied);
-              }}
-            />
-          )}
-          <div className="controls">
+        </Cluster>
+      ))}
+      {call.invitations.map((offer) => (
+        <Stack key={offer.id} className="shareBox" gap="xs">
+          <Cluster justify="between">
+            <span>
+              {t('Приглашение', 'Invitation')} · {offer.pin.slice(-4)}
+            </span>
             <Action
-              variant="secondary"
-              disabled={busy}
-              onClick={() => execute(invite)}
+              variant="quiet"
+              aria-expanded={selected === offer.id}
+              aria-controls={'invite-' + offer.id}
+              onClick={() => select(selected === offer.id ? '' : offer.id)}
             >
-              {t('Новый код', 'New code')}
+              {selected === offer.id
+                ? t('Скрыть', 'Hide')
+                : t('Показать', 'Show')}
             </Action>
-            <Action
-              variant="secondary"
-              disabled={busy}
-              onClick={() =>
-                execute(async () => {
-                  await post('/api/studio/revoke');
-                  setGuest(undefined);
-                  setPanel(false);
-                })
-              }
-            >
-              {t('Отозвать приглашение', 'Revoke invitation')}
-            </Action>
+          </Cluster>
+          <div id={'invite-' + offer.id} hidden={selected !== offer.id}>
+            {selected === offer.id && (
+              <Invitation
+                path="/guest"
+                offer={offer}
+                initiallyCopied={copied === offer.id}
+                busy={busy}
+                revoke={() => void share('revoke', { id: offer.id })}
+              />
+            )}
           </div>
-        </section>
+        </Stack>
+      ))}
+      {!active && (joined || call.guests.length > 0) && (
+        <Action
+          variant="quiet"
+          className="danger"
+          disabled={busy}
+          onClick={() => {
+            if (
+              window.confirm(
+                t(
+                  'Завершить звонок и отозвать вход всех гостей?',
+                  'End the call and revoke all guest access?'
+                )
+              )
+            )
+              close();
+          }}
+        >
+          {t('Завершить звонок для всех', 'End call for everyone')}
+        </Action>
       )}
-    </>
+    </Stack>
   );
 }
 
-export function ViewerAccess({ busy, execute }: { busy: boolean; execute: Execute }) {
-  const [access, setAccess] = useState<Access>();
-  const [pass, setPass] = useState<Offer>();
-  const [panel, setPanel] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [now, setNow] = useClock(panel);
-  const url = location.origin + '/watch' + (pass ? '#' + pass.code : '');
-
-  async function viewers(mode: 'public' | 'private' | 'invite') {
-    if (
-      mode === 'public' &&
-      access?.hasPass &&
-      !window.confirm(
-        t(
-          'Открыть просмотр всем и отозвать временное приглашение зрителей?',
-          'Make viewing public and revoke the temporary viewer invitation?'
-        )
-      )
-    )
-      return;
-    const next = await post<Offer | undefined>('/api/studio/viewers', { mode });
-    setCopied(false);
-    setPass(next);
-    setNow(Date.now());
-    setAccess(await request<Access>('/api/studio/sharing'));
-  }
-
+export function ViewerAccess({
+  busy,
+  sharing: { viewers, permanentKey },
+  share,
+}: AccessProps) {
+  const [open, setOpen] = useState(false);
+  const byCode = viewers.mode === 'code';
+  const offer = viewers.invitation;
   return (
-    <>
-      <div className="links">
-        <Action
-          variant="secondary"
-          disabled={busy}
-          onClick={() =>
-            execute(async () => {
-              setAccess(await request<Access>('/api/studio/sharing'));
-              setPanel(true);
-            })
-          }
-        >
-          {t('Доступ зрителей', 'Viewer access')}
-        </Action>
-      </div>
-      {panel && access && (
-        <section className="shareBox">
-          <h2>
-            {t('Доступ зрителей', 'Viewer access')}
-            <Action variant="quiet" onClick={() => setPanel(false)}>
-              {t('Скрыть', 'Hide')}
-            </Action>
-          </h2>
-          <p>
-            {access.public
-              ? __CHAT__
-                ? t(
-                    'Любой, у кого есть адрес, может смотреть эфир и писать в чат.',
-                    'Anyone with the URL can watch and chat.'
-                  )
-                : t(
-                    'Любой, у кого есть адрес, может смотреть эфир.',
-                    'Anyone with the URL can watch.'
-                  )
-              : t(
-                  'Просмотр по ключу или временному приглашению.',
-                  'A key or an invitation is required.'
-                )}
-          </p>
-          {access.canRestrict && (
-            <div className="controls">
+    <Stack className="links" gap="sm">
+      <Action
+        variant="secondary"
+        aria-expanded={open}
+        aria-controls="viewer-access"
+        onClick={() => setOpen(!open)}
+      >
+        {t('Доступ зрителей', 'Viewer access')} ·{' '}
+        {byCode ? t('По коду', 'By code') : t('Открыт', 'Open')}
+      </Action>
+      <div hidden={!open} id="viewer-access">
+        <Stack className="shareBox">
+          <Segments
+            label={t('Режим доступа', 'Access mode')}
+            value={viewers.mode}
+            disabled={busy}
+            options={[
+              { value: 'open', label: t('Открыт', 'Open') },
+              { value: 'code', label: t('По коду', 'By code') },
+            ]}
+            onChange={(mode) => {
+              if (mode !== viewers.mode) void share('viewers', { mode });
+            }}
+          />
+          {byCode ? (
+            <>
+              {!offer && !permanentKey && (
+                <p>
+                  {t(
+                    'Создайте код для новых зрителей.',
+                    'Create a code for new viewers.'
+                  )}
+                </p>
+              )}
+              {offer && (
+                <Invitation
+                  key={offer.id}
+                  path="/watch"
+                  busy={busy}
+                  offer={offer}
+                  revoke={() =>
+                    void share('viewers/revoke', { sessions: false })
+                  }
+                />
+              )}
               <Action
                 variant="secondary"
                 disabled={busy}
-                onClick={() => execute(() => viewers(access.public ? 'private' : 'public'))}
+                onClick={() => void share('viewers/invite')}
               >
-                {access.public
-                  ? t('Закрыть доступ', 'Make private')
-                  : t('Открыть всем', 'Make public')}
+                {offer
+                  ? t('Новая ссылка', 'New link')
+                  : t('Создать приглашение', 'Create invitation')}
               </Action>
-              {!access.public && (
+              {viewers.sessions > 0 && (
                 <Action
-                  variant="secondary"
+                  variant="quiet"
+                  className="danger"
                   disabled={busy}
-                  onClick={() => execute(() => viewers('invite'))}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        t(
+                          'Отозвать ссылку и все временные доступы зрителей? Постоянный ключ останется действителен.',
+                          'Revoke the link and all temporary viewer passes? The permanent key remains valid.'
+                        )
+                      )
+                    )
+                      void share('viewers/revoke', { sessions: true });
+                  }}
                 >
-                  {access.hasPass
-                    ? t('Заменить приглашение', 'Replace invitation')
-                    : t('Создать приглашение', 'Create invitation')}
+                  {t(
+                    'Отозвать все временные доступы',
+                    'Revoke all temporary passes'
+                  )}
                 </Action>
               )}
-              {access.hasPass && (
-                <Action
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={() => execute(() => viewers('private'))}
-                >
-                  {t('Отозвать временное приглашение', 'Revoke temporary invitation')}
-                </Action>
-              )}
-            </div>
+            </>
+          ) : (
+            <Invitation path="/watch" busy={busy} />
           )}
-          <Invitation
-            offer={pass}
-            url={url}
-            now={now}
-            copied={copied}
-            guest={false}
-            publicAccess={access.public}
-            onCopy={() => {
-              void copy(url).then(setCopied);
-            }}
-          />
-        </section>
-      )}
-    </>
+        </Stack>
+      </div>
+    </Stack>
   );
 }
