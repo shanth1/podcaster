@@ -206,6 +206,10 @@ func (s *Server) editRecording(w http.ResponseWriter, r *http.Request) {
 	if !httpapi.Decode(w, r, &input) {
 		return
 	}
+	if input.Delete && s.cfg.Access != nil && !s.cfg.Access.Identity(r).Owner {
+		httpapi.Error(w, 403, "owner_required")
+		return
+	}
 	if s.bus.ChangeRecording(r.PathValue("id"), input.Title, input.Delete) != nil {
 		httpapi.Error(w, 400, "archive_error")
 		return

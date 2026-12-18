@@ -27,8 +27,8 @@ func TestSignalRevalidatesSignedTickets(t *testing.T) {
 		t.Fatal(err)
 	}
 	active := true
-	handler := bridge.Signaling(http.NotFoundHandler(), target, func(call, id string) bool {
-		return call == "current" && (id == "renderer" || active && id == "guest-one")
+	handler := bridge.Signaling(http.NotFoundHandler(), target, func(call, id, session string) bool {
+		return call == "current" && (id == "renderer" || id == "host" && active && session == "current-session" || active && id == "guest-one")
 	})
 	check := func(path, query, header string, want int) {
 		t.Helper()
@@ -52,7 +52,13 @@ func TestSignalRevalidatesSignedTickets(t *testing.T) {
 	check("/rtc", query+"&"+query, "", 403)
 	check("/rtc", "access_token=invalid", "", 403)
 	check("/rtc", "", "", 403)
+	host, err := bridge.SessionToken("current", "host", "host", "current-session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("/rtc", "", host, 204)
 	active = false
+	check("/rtc", "", host, 403)
 	check("/rtc", query+"&reconnect=1", "", 403)
 	check("/rtc/validate", "", ticket, 403)
 	check("/rtc", "", renderer, 204)

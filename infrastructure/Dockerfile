@@ -14,6 +14,7 @@ RUN go mod download
 
 FROM modules AS api
 COPY backend/ ./
+RUN mkdir -p /state/studio && chmod 700 /state/studio
 RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -o /out/station ./cmd/server
 
 FROM modules AS renderer-build
@@ -28,6 +29,8 @@ USER 65532:65532
 ENTRYPOINT ["/render"]
 
 FROM scratch AS web
+COPY --from=api --chown=65532:65532 /state/ /state/
+COPY --from=api /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=api /out/station /station
 COPY --from=client /src/frontend/dist /web
 USER 65532:65532

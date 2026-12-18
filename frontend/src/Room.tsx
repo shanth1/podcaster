@@ -9,6 +9,8 @@ import { SplitLayout, MediaFrame } from './signaliki/surface';
 import { SignalField, type Display } from './signaliki/graphics';
 import { Indicator } from './signaliki/indicators';
 import { phaseName, useStation } from './useStation';
+import { AccessPanel, SignIn } from './Access';
+import { useAccess } from './useAccess';
 import './room.css';
 
 const Call = lazy(() => import('./Call'));
@@ -26,6 +28,8 @@ export default function Room(display: Display) {
     busy,
     execute,
   } = station;
+  const access = useAccess(config?.hostSession);
+  const registering = host && config?.passkeys && access.invite;
   const phase = run?.phase;
   const live = phase === 'live';
   const heading = viewer
@@ -48,7 +52,7 @@ export default function Room(display: Display) {
           </div>
           <h1>{heading}</h1>
         </div>
-        {allowed && (
+        {allowed && !registering && (
           <div className="status">
             <span role="status" data-phase={offline ? 'unknown' : phase}>
               <Indicator
@@ -64,6 +68,17 @@ export default function Room(display: Display) {
               <span className="sl-meta">
                 {t('Зрителей', 'Viewers')} · {desk.viewers}
               </span>
+            )}
+            {host && config?.passkeys && <AccessPanel access={access} />}
+            {viewer && config?.channel && (
+              <ActionLink
+                href={config.channel}
+                target="_blank"
+                rel="noopener noreferrer"
+                variant="quiet"
+              >
+                {t('Анонсы в Telegram', 'Telegram alerts')}
+              </ActionLink>
             )}
             {host && (
               <ActionLink
@@ -90,41 +105,45 @@ export default function Room(display: Display) {
         ) : (
           <p role="status">{t('Подключение…', 'Connecting…')}</p>
         )
-      ) : login ? (
+      ) : login || registering ? (
         <div className="entry">
           {host && (
             <div className="entry-art">
               <SignalField {...display} shape="wave" level={0.65} />
             </div>
           )}
-          <form
-            className="stack"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const key = new FormData(e.currentTarget).get('key');
-              void execute(async () => {
-                await station.login(key);
-              });
-            }}
-          >
-            <Field
-              label={prompt}
-              error={error || undefined}
-              name="key"
-              placeholder={prompt}
-              type="password"
-              autoComplete="current-password"
-              required
-            />
-            <Action type="submit" disabled={busy}>
-              {busy ? t('Проверяем…', 'Checking…') : t('Войти', 'Enter')}
-            </Action>
-            {host && (
-              <ActionLink href="/guest" variant="secondary">
-                {t('Войти гостем по коду', 'Join as guest with a code')}
-              </ActionLink>
-            )}
-          </form>
+          {host && config.passkeys ? (
+            <SignIn access={access} status={error} />
+          ) : (
+            <form
+              className="stack"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const key = new FormData(e.currentTarget).get('key');
+                void execute(async () => {
+                  await station.login(key);
+                });
+              }}
+            >
+              <Field
+                label={prompt}
+                error={error || undefined}
+                name="key"
+                placeholder={prompt}
+                type="password"
+                autoComplete="current-password"
+                required
+              />
+              <Action type="submit" disabled={busy}>
+                {busy ? t('Проверяем…', 'Checking…') : t('Войти', 'Enter')}
+              </Action>
+              {host && (
+                <ActionLink href="/guest" variant="secondary">
+                  {t('Войти гостем по коду', 'Join as guest with a code')}
+                </ActionLink>
+              )}
+            </form>
+          )}
         </div>
       ) : viewer ? (
         <SplitLayout

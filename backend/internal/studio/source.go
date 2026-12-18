@@ -3,8 +3,10 @@ package studio
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
+	"github.com/shanth1/podcaster/station/internal/broadcast"
 	"github.com/shanth1/podcaster/station/internal/httpapi"
 	"github.com/shanth1/podcaster/station/internal/video"
 )
@@ -42,13 +44,14 @@ func (s *Server) sourceSnapshot(key, client, call string, at time.Time) sourceSt
 	return sourceState{Active: lease.client != "", Owned: lease.client != "" && lease.client == client, Joined: lease.client != "" && lease.joined}
 }
 
-func (s *Server) updateSource(w http.ResponseWriter, key, call string, input sourceInput) {
+func (s *Server) updateSource(w http.ResponseWriter, key, call, session string, input sourceInput) {
 	if len(input.Client) != 36 {
 		httpapi.Error(w, 400, "invalid_source")
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	input.Client = session + input.Client
 	now := time.Now()
 	state := s.sourceSnapshot(key, input.Client, call, now)
 	if input.Release {
@@ -73,7 +76,15 @@ func (s *Server) source(w http.ResponseWriter, r *http.Request) {
 	if !httpapi.Decode(w, r, &input) {
 		return
 	}
-	s.updateSource(w, "host", s.call.ID(), input)
+	session := ""
+	if s.cfg.Access != nil {
+		session = s.cfg.Access.Identity(r).Session
+		if session == "" {
+			httpapi.Error(w, 403, "host_required")
+			return
+		}
+	}
+	s.updateSource(w, "host", s.call.ID(), session, input)
 }
 
 func (s *Server) guestSource(w http.ResponseWriter, r *http.Request) {
@@ -86,7 +97,7 @@ func (s *Server) guestSource(w http.ResponseWriter, r *http.Request) {
 	if !httpapi.Decode(w, r, &input) {
 		return
 	}
-	s.updateSource(w, guest.ID, guest.CallID, input)
+	s.updateSource(w, guest.ID, guest.CallID, "", input)
 }
 
 func validClient(w http.ResponseWriter, r *http.Request) (string, bool) {
@@ -109,6 +120,17 @@ func (s *Server) joinHost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	call := s.call.ID()
+	session := ""
+	if s.cfg.Access != nil {
+		session = s.cfg.Access.Identity(r).Session
+		if session == "" {
+			httpapi.Error(w, 403, "host_required")
+			return
+		}
+		client = session + client
+		s.publisherMu.Lock()
+		defer s.publisherMu.Unlock()
+	}
 	s.mu.Lock()
 	state := s.sourceSnapshot("host", client, call, time.Now())
 	if state.Owned {
@@ -121,10 +143,21 @@ func (s *Server) joinHost(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, 409, "source_busy")
 		return
 	}
-	s.ticket(w, call, "host", "host", func() bool {
+	s.ticket(w, call, "host", "host", session, func() bool {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return s.call.ID() == call && s.sourceSnapshot("host", client, call, time.Now()).Owned
+		if s.call.ID() != call || !s.sourceSnapshot("host", client, call, time.Now()).Owned {
+			return false
+		}
+		if s.cfg.Access != nil {
+			if !s.cfg.Access.ValidSession(session) {
+				return false
+			}
+			s.publisherSession, s.publisherCall = session, call
+			st, _, _ := s.runs.Snapshot(s.cfg.Room)
+			s.bus.WaitForHost(st.RunID, false)
+		}
+		return true
 	})
 }
 
@@ -145,7 +178,7 @@ func (s *Server) joinGuest(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, 409, "source_busy")
 		return
 	}
-	s.ticket(w, guest.CallID, guest.Identity, "guest", func() bool {
+	s.ticket(w, guest.CallID, guest.Identity, "guest", "", func() bool {
 		if !s.call.Valid(guest.ID, guest.CallID) {
 			return false
 		}
@@ -165,6 +198,7 @@ func (s *Server) MonitorSources(ctx context.Context, publishers func(string) (vi
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+			s.expirePublisher()
 			call := s.call.ID()
 			present, err := publishers(call)
 			if err != nil {
@@ -177,4 +211,32 @@ func (s *Server) MonitorSources(ctx context.Context, publishers func(string) (vi
 			s.changes.Unlock()
 		}
 	}
+}
+
+// A revoked source must not reconnect using a still signed media ticket.
+// Serialize removal with issuing the next host ticket for the shared source.
+func (s *Server) expirePublisher() {
+	if s.cfg.Access == nil {
+		return
+	}
+	s.publisherMu.Lock()
+	defer s.publisherMu.Unlock()
+	if s.publisherSession == "" || s.cfg.Access.ValidSession(s.publisherSession) {
+		return
+	}
+	if s.publisherCall == s.call.ID() {
+		st, _, _ := s.runs.Snapshot(s.cfg.Room)
+		if st.Phase == broadcast.Live {
+			s.bus.WaitForHost(st.RunID, true)
+		}
+		s.mu.Lock()
+		if strings.HasPrefix(s.sourceLease["host"].client, s.publisherSession) {
+			delete(s.sourceLease, "host")
+		}
+		s.mu.Unlock()
+		if err := s.media.DisconnectParticipant(s.publisherCall, "host"); err != nil {
+			return
+		}
+	}
+	s.publisherSession, s.publisherCall = "", ""
 }

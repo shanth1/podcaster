@@ -18,7 +18,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/shanth1/podcaster/station/internal/access"
 	"github.com/shanth1/podcaster/station/internal/lan"
+	"github.com/shanth1/podcaster/station/internal/notify"
+	"github.com/shanth1/podcaster/station/internal/notify/telegram"
 	"github.com/shanth1/podcaster/station/internal/room"
 	"github.com/shanth1/podcaster/station/internal/rtc"
 	"github.com/shanth1/podcaster/station/internal/studio"
@@ -43,7 +46,13 @@ func run() error {
 	worker := flag.String("worker", "", "optional local renderer executable")
 	rpcAddr := flag.String("rpc", "127.0.0.1:18091", "renderer gRPC address")
 	lanDir := flag.String("lan", os.Getenv("STATION_LAN_DIR"), "private LAN TLS directory")
+	admin := flag.String("admin", "", "local control command")
 	flag.Parse()
+	dir := env("STUDIO_DIR", "data/studio")
+	if *admin != "" {
+		return control(dir, *admin)
+	}
+	origin := os.Getenv("STUDIO_ORIGIN")
 	host, _, err := net.SplitHostPort(*addr)
 	if err != nil {
 		return err
@@ -58,8 +67,14 @@ func run() error {
 	if len(secret) < 32 {
 		return fmt.Errorf("LIVEKIT_SECRET requires 32 or more characters")
 	}
-	if remote && (len(key) < 24 || u.Scheme != "wss") {
-		return fmt.Errorf("non-loopback server requires STUDIO_KEY (24+ characters) and wss LIVEKIT_URL")
+	if origin != "" {
+		key = ""
+		if remote && !strings.HasPrefix(origin, "https://") {
+			return fmt.Errorf("remote passkeys require HTTPS")
+		}
+	}
+	if remote && (origin == "" && len(key) < 24 || u.Scheme != "wss") {
+		return fmt.Errorf("non-loopback server requires STUDIO_ORIGIN or LAN STUDIO_KEY (24+ characters) and wss LIVEKIT_URL")
 	}
 	assets := os.DirFS(*web)
 	if _, err := fs.Stat(assets, "index.html"); err != nil {
@@ -84,7 +99,7 @@ func run() error {
 		return fmt.Errorf("WORKER_KEY requires at least 32 characters")
 	}
 	watch := os.Getenv("WATCH_KEY")
-	if watch != "" && (len(watch) < 16 || key == "" || key == watch) {
+	if watch != "" && (len(watch) < 16 || origin == "" && (key == "" || key == watch)) {
 		return fmt.Errorf("WATCH_KEY requires 16+ characters and a separate STUDIO_KEY")
 	}
 	api, err := url.Parse(env("LIVEKIT_API", "http://127.0.0.1:17880"))
@@ -92,8 +107,32 @@ func run() error {
 		return fmt.Errorf("invalid LIVEKIT_API")
 	}
 	bridge := rtc.New(api.String(), "station", secret)
-	app := studio.New(studio.Config{PairDir: os.Getenv("PAIR_DIR"), Web: assets, SignalURL: signalURL, StudioKey: key, WatchKey: watch, Secure: remote, Room: site.Room, Chat: site.Chat}, bridge, env("RENDER_SIGNAL_URL", signalURL), workerKey, env("RECORDINGS_DIR", "recordings"))
+	var store *access.Store
+	var routes []notify.Route
+	var channel string
+	if origin != "" {
+		routes, channel, err = telegram.Routes(os.Getenv("TELEGRAM_BOT_TOKEN"), os.Getenv("TELEGRAM_ADMIN_CHAT_ID"), os.Getenv("TELEGRAM_CHANNEL"))
+		if err != nil {
+			log.Printf("notifications disabled: %v", err)
+		}
+	}
+	hub := notify.New(routes...)
+	defer hub.Close()
+	if origin != "" {
+		store, err = access.Open(dir, origin, hub.Alert)
+		if err != nil {
+			return err
+		}
+	}
+	app := studio.New(studio.Config{Access: store, Origin: origin, Channel: channel, Notifications: hub, PairDir: os.Getenv("PAIR_DIR"), Web: assets, SignalURL: signalURL, StudioKey: key, WatchKey: watch, Secure: remote, Room: site.Room, Chat: site.Chat}, bridge, env("RENDER_SIGNAL_URL", signalURL), workerKey, env("RECORDINGS_DIR", "recordings"))
 	defer app.Close()
+	if store != nil {
+		adminServer, err := serveControl(dir, store, hub, app)
+		if err != nil {
+			return err
+		}
+		defer adminServer.Close()
+	}
 	rpc, err := net.Listen("tcp", *rpcAddr)
 	if err != nil {
 		return err

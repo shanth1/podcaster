@@ -11,7 +11,7 @@ import (
 
 // Signaling rechecks every join and reconnect. A previously signed guest
 // ticket can outlive its membership, even after RemoveParticipant succeeds.
-func (b *Bridge) Signaling(app http.Handler, upstream *url.URL, active func(string, string) bool) http.Handler {
+func (b *Bridge) Signaling(app http.Handler, upstream *url.URL, active func(string, string, string) bool) http.Handler {
 	proxy := &httputil.ReverseProxy{Rewrite: func(req *httputil.ProxyRequest) {
 		req.SetURL(upstream)
 		req.Out.Header.Del("Cookie")
@@ -30,7 +30,7 @@ func (b *Bridge) Signaling(app http.Handler, upstream *url.URL, active func(stri
 	return mux
 }
 
-func (b *Bridge) acceptTicket(r *http.Request, active func(string, string) bool) bool {
+func (b *Bridge) acceptTicket(r *http.Request, active func(string, string, string) bool) bool {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	values, headers := query["access_token"], r.Header.Values("Authorization")
 	if err != nil || len(values)+len(headers) != 1 {
@@ -53,5 +53,5 @@ func (b *Bridge) acceptTicket(r *http.Request, active func(string, string) bool)
 		return false
 	}
 	call, ok := strings.CutPrefix(grant.Video.Room, "call-")
-	return ok && call != "" && active(call, grant.Identity)
+	return ok && call != "" && active(call, grant.Identity, grant.Metadata)
 }

@@ -8,12 +8,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/shanth1/podcaster/station/internal/access"
 	"github.com/shanth1/podcaster/station/internal/auth"
 	"github.com/shanth1/podcaster/station/internal/broadcast"
 	"github.com/shanth1/podcaster/station/internal/broadcast/memory"
 	"github.com/shanth1/podcaster/station/internal/broadcast/transport"
 	"github.com/shanth1/podcaster/station/internal/chat"
 	"github.com/shanth1/podcaster/station/internal/httpapi"
+	"github.com/shanth1/podcaster/station/internal/notify"
 	"github.com/shanth1/podcaster/station/internal/program"
 	"github.com/shanth1/podcaster/station/internal/room"
 	"github.com/shanth1/podcaster/station/internal/scenes"
@@ -23,9 +25,12 @@ import (
 type Media interface {
 	CloseCall(string) error
 	DisconnectParticipant(call, identity string) error
-	Token(call, identity, role string) (string, error)
+	SessionToken(call, identity, role, session string) (string, error)
 }
 type Config struct {
+	Access                         *access.Store
+	Notifications                  *notify.Hub
+	Origin, Channel                string
 	Web                            fs.FS
 	SignalURL, StudioKey, WatchKey string
 	Secure                         bool
@@ -35,26 +40,31 @@ type Config struct {
 }
 type Server struct {
 	http.Handler
-	cfg         Config
-	sessionKey  string
-	changes     sync.Mutex
-	loginLimit  limiter
-	loginMu     sync.Mutex
-	media       Media
-	bus         *program.Bus
-	runs        *broadcast.Service
-	mu          sync.Mutex
-	call        *room.Call
-	viewers     *room.Viewers
-	sourceLease map[string]hostSource
+	cfg                             Config
+	sessionKey                      string
+	changes                         sync.Mutex
+	loginLimit                      limiter
+	loginMu                         sync.Mutex
+	media                           Media
+	bus                             *program.Bus
+	runs                            *broadcast.Service
+	mu                              sync.Mutex
+	call                            *room.Call
+	viewers                         *room.Viewers
+	sourceLease                     map[string]hostSource
+	publisherMu                     sync.Mutex
+	publisherCall, publisherSession string
 }
 
 func New(cfg Config, media Media, workerURL, key, dir string) *Server {
 	s := &Server{cfg: cfg, sessionKey: rand.Text(), media: media, call: room.NewCall(), viewers: room.NewViewers(cfg.WatchKey == ""), sourceLease: make(map[string]hostSource)}
-	s.bus = program.New(workerURL, key, dir, func() (string, error) { return media.Token(s.call.ID(), "renderer", "renderer") })
+	s.bus = program.New(workerURL, key, dir, func() (string, error) { return media.SessionToken(s.call.ID(), "renderer", "renderer", "") })
 	rooms := []string{cfg.Room}
-	s.runs = broadcast.New(memory.New(rooms), s.bus)
+	s.runs = broadcast.New(&events{Store: memory.New(rooms), server: s}, s.bus)
 	mux := http.NewServeMux()
+	if cfg.Access != nil {
+		cfg.Access.Mount(mux, s.throttle)
+	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
 	mux.HandleFunc("GET /api/config", s.config)
 	mux.HandleFunc("POST /api/login", s.login)
@@ -122,7 +132,7 @@ func New(cfg Config, media Media, workerURL, key, dir string) *Server {
 	for _, path := range []string{"/{$}", "/studio", "/watch", "/guest"} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
 			// Loopback development opts into host privileges by opening Studio.
-			if path == "/studio" && cfg.StudioKey == "" && !cfg.Secure {
+			if path == "/studio" && cfg.Access == nil && cfg.StudioKey == "" && !cfg.Secure {
 				s.cookie(w, "station_host", auth.Session(s.sessionKey, "host", time.Now().Add(7*24*time.Hour)))
 			}
 			http.ServeFileFS(w, r, cfg.Web, "index.html")
@@ -138,6 +148,10 @@ func New(cfg Config, media Media, workerURL, key, dir string) *Server {
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
+		if session := r.Header.Get("X-Studio-Session"); session != "" && cfg.Access != nil && cfg.Access.Identity(r).Session != session {
+			httpapi.Error(w, 403, "host_required")
+			return
+		}
 		protected.ServeHTTP(w, r)
 	})
 	return s
@@ -145,7 +159,12 @@ func New(cfg Config, media Media, workerURL, key, dir string) *Server {
 
 // AcceptSignal checks the signed ticket against current server state even
 // when the RTC endpoint is on a different origin and has no Studio cookies.
-func (s *Server) AcceptSignal(call, identity string) bool {
+func (s *Server) AcceptSignal(call, identity, session string) bool {
+	if identity == "host" && s.cfg.Access != nil {
+		s.publisherMu.Lock()
+		defer s.publisherMu.Unlock()
+		return s.call.ID() == call && s.publisherCall == call && session == s.publisherSession && s.cfg.Access.ValidSession(session)
+	}
 	if identity == "renderer" || identity == "host" {
 		return s.call.ID() == call
 	}
@@ -174,6 +193,9 @@ func (s *Server) cookie(w http.ResponseWriter, name, value string) {
 }
 
 func (s *Server) isHost(r *http.Request) bool {
+	if s.cfg.Access != nil {
+		return s.cfg.Access.Identity(r).ID != ""
+	}
 	cookie := cookieValue(r, "station_host")
 	key := s.cfg.StudioKey
 	if key == "" && !s.cfg.Secure {
@@ -219,6 +241,10 @@ func (s *Server) author(r *http.Request) (chat.Author, bool) {
 		return chat.Author{ID: guest.ID, Role: "guest", Name: guest.Name}, true
 	}
 	if s.isHost(r) {
+		if s.cfg.Access != nil {
+			id := s.cfg.Access.Identity(r)
+			return chat.Author{ID: "host-" + id.ID, Role: "host", Name: id.Name}, id.ID != ""
+		}
 		return chat.Author{ID: "host", Role: "host", Name: ""}, true
 	}
 	if guest, ok := s.currentGuest(r); ok {
@@ -236,6 +262,15 @@ func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 		s.bind(w, "alias", rand.Text())
 	}
 	result := map[string]any{"profile": "station", "authorized": s.isHost(r), "access": s.access(r), "room": s.cfg.Room, "scenes": scenes.Catalog}
+	if s.cfg.Access != nil {
+		id := s.cfg.Access.Identity(r)
+		result["passkeys"] = true
+		result["owner"] = id.Owner
+		result["hostSession"] = id.Session
+	}
+	if s.cfg.Channel != "" {
+		result["channel"] = s.cfg.Channel
+	}
 	if guestAuthorized {
 		result["guest"] = guest
 		result["call"] = guest.CallID
@@ -274,7 +309,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 			httpapi.Error(w, 403, "invalid_key")
 			return
 		}
-	} else if s.cfg.StudioKey != "" && (auth.Equal(s.cfg.StudioKey, input.Key) || auth.Pair(s.cfg.PairDir, input.Key)) {
+	} else if s.cfg.Access == nil && s.cfg.StudioKey != "" && (auth.Equal(s.cfg.StudioKey, input.Key) || auth.Pair(s.cfg.PairDir, input.Key)) {
 		s.cookie(w, "station_host", auth.Session(s.cfg.StudioKey, "host", until))
 	} else {
 		httpapi.Error(w, 403, "invalid_key")
@@ -361,8 +396,8 @@ func (s *Server) host(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func (s *Server) ticket(w http.ResponseWriter, call, identity, role string, valid func() bool) {
-	token, err := s.media.Token(call, identity, role)
+func (s *Server) ticket(w http.ResponseWriter, call, identity, role, session string, valid func() bool) {
+	token, err := s.media.SessionToken(call, identity, role, session)
 	if err != nil {
 		httpapi.Error(w, 503, "media_unavailable")
 		return

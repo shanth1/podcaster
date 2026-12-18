@@ -4,7 +4,11 @@ services:
     image: podcaster-web:${RELEASE:?set RELEASE}
     pull_policy: never
     environment:
-      STUDIO_KEY: ${STUDIO_KEY:?set STUDIO_KEY}
+      STUDIO_ORIGIN: https://${WEB_DOMAIN:?set WEB_DOMAIN}
+      STUDIO_DIR: /state/studio
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_ADMIN_CHAT_ID: ${TELEGRAM_ADMIN_CHAT_ID:-}
+      TELEGRAM_CHANNEL: ${TELEGRAM_CHANNEL:-}
       WORKER_KEY: ${WORKER_KEY:?set WORKER_KEY}
       WATCH_KEY: ${WATCH_KEY:-}
       LIVEKIT_API: http://signaliki-livekit:7880
@@ -13,6 +17,7 @@ services:
       LIVEKIT_URL: wss://${RTC_DOMAIN:?set RTC_DOMAIN}
       LIVEKIT_SECRET: ${LIVEKIT_SECRET:?set LIVEKIT_SECRET}
     volumes:
+      - access:/state
       - ${RECORDINGS_HOST_DIR:?set RECORDINGS_HOST_DIR}:/recordings
     networks: [gateway]
     restart: unless-stopped
@@ -54,3 +59,5 @@ networks:
   gateway:
     external: true
     name: web-gateway
+volumes:
+  access:

@@ -270,3 +270,23 @@ func TestRecordingFailure(t *testing.T) {
 		t.Fatal("missing recording failure")
 	}
 }
+
+func TestWaitForRevokedHostIsRunScoped(t *testing.T) {
+	b := New("url", "key", t.TempDir(), func() (string, error) { return "token", nil })
+	b.current = &session{id: "current"}
+	check := func(want bool) {
+		t.Helper()
+		job, err := b.Poll(t.Context(), &wire.Worker{Id: "worker", Protocol: wire.Protocol})
+		if err != nil || job.Id != "current" || job.WaitForHost != want {
+			t.Fatalf("unexpected handover state %v, err %v", job.WaitForHost, err)
+		}
+	}
+	b.WaitForHost("old", true)
+	check(false)
+	b.WaitForHost("current", true)
+	check(true)
+	b.WaitForHost("old", false)
+	check(true)
+	b.WaitForHost("current", false)
+	check(false)
+}

@@ -56,7 +56,13 @@ function Playback({ id }: { id: string }) {
   );
 }
 
-export function Archive({ state }: { state?: string }) {
+export function Archive({
+  state,
+  canDelete,
+}: {
+  state?: string;
+  canDelete: boolean;
+}) {
   const { open, setOpen, list, error, play, setPlay, edit } = useArchive(state);
   return (
     <details
@@ -103,13 +109,15 @@ export function Archive({ state }: { state?: string }) {
                 <Action variant="quiet" onClick={() => edit(item, false)}>
                   {t('Переименовать', 'Rename')}
                 </Action>
-                <Action
-                  className="remove"
-                  variant="quiet"
-                  onClick={() => edit(item, true)}
-                >
-                  {t('Удалить', 'Delete')}
-                </Action>
+                {canDelete && (
+                  <Action
+                    className="remove"
+                    variant="quiet"
+                    onClick={() => edit(item, true)}
+                  >
+                    {t('Удалить', 'Delete')}
+                  </Action>
+                )}
               </div>
               {play === item.id && <Playback id={item.id} />}
             </article>

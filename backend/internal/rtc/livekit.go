@@ -62,6 +62,10 @@ func (b *Bridge) DisconnectParticipant(call, identity string) error {
 
 // Only speakers and the renderer enter the private call. Viewers receive HLS.
 func (b *Bridge) Token(call, identity, role string) (string, error) {
+	return b.SessionToken(call, identity, role, "")
+}
+
+func (b *Bridge) SessionToken(call, identity, role, session string) (string, error) {
 	publish := role == "host" || role == "guest"
 	if call == "" || identity == "" || (!publish && (role != "renderer" || identity != "renderer")) || publish && (role == "host" && identity != "host" || role == "guest" && !strings.HasPrefix(identity, "guest-")) {
 		return "", errors.New("invalid call, identity or role")
@@ -73,7 +77,7 @@ func (b *Bridge) Token(call, identity, role string) (string, error) {
 	if publish {
 		grant.SetCanPublishSources([]livekit.TrackSource{livekit.TrackSource_CAMERA, livekit.TrackSource_MICROPHONE, livekit.TrackSource_SCREEN_SHARE, livekit.TrackSource_SCREEN_SHARE_AUDIO})
 	}
-	return auth.NewAccessToken(b.key, b.secret).SetIdentity(identity).SetVideoGrant(grant).SetValidFor(2 * time.Minute).ToJWT()
+	return auth.NewAccessToken(b.key, b.secret).SetIdentity(identity).SetMetadata(session).SetVideoGrant(grant).SetValidFor(2 * time.Minute).ToJWT()
 }
 
 // Publishers reports actual media presence, independently of browser tabs

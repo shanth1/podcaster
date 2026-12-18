@@ -24,7 +24,12 @@ func allowed(pkg, dep string) bool {
 	switch pkg {
 	case "cmd/radio":
 		return dep == "internal/radio"
+	case "internal/access":
+		return dep == "internal/httpapi"
 	case "internal/studio":
+		if dep == "internal/access" || dep == "internal/notify" {
+			return true
+		}
 		return dep == "internal/broadcast" || strings.HasPrefix(dep, "internal/broadcast/") || dep == "internal/chat" || dep == "internal/httpapi" || dep == "internal/program" || dep == "internal/scenes" || dep == "internal/auth" || dep == "internal/recording" || dep == "internal/room"
 	case "internal/room":
 		return dep == "internal/auth"
@@ -56,6 +61,11 @@ func TestModuleBoundaries(t *testing.T) {
 	}
 	if allowed("internal/broadcast", project+"internal/chat") || allowed("internal/chat", project+"internal/broadcast") || allowed("internal/room", project+"internal/studio") || allowed("internal/room", project+"internal/program") {
 		t.Fatal("forbidden dependency accepted")
+	}
+	for _, module := range []string{"internal/notify", "internal/notify/telegram", "internal/access", "internal/broadcast", "cmd/radio"} {
+		if allowed(module, project+"internal/studio") || allowed(module, project+"internal/notify/telegram") {
+			t.Fatal("outbound adapter or Studio privileges leaked", module)
+		}
 	}
 	for _, root := range []string{"internal", "media", "cmd/radio"} {
 		err := filepath.WalkDir(filepath.Join("../..", root), func(path string, d fs.DirEntry, err error) error {

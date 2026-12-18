@@ -126,7 +126,9 @@ func Run(parent context.Context, job *atomic.Pointer[wire.Job], report Sink) err
 		sound := make([]byte, samples*2)
 		sources, active := in.snapshot(sound, params)
 		layout, ok := layoutFor(params, sources)
-		if active {
+		if params.WaitForHost {
+			last = time.Now()
+		} else if active {
 			last = time.Now()
 			everActive = true
 		} else if time.Since(last) > time.Minute && (!initial.AllowEmpty || everActive) {

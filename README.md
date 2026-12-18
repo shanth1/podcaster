@@ -8,6 +8,8 @@
 
 Макет Радио можно открыть [на станции](http://127.0.0.1:8090/radio) или запустить отдельно. Запустите `make radio-run` с Go, Node и Yarn и откройте [приёмник](http://127.0.0.1:8091/). Демо показывает настройку по коду без реальной связи. Студия запускается отдельно.
 
+На VPS после активации выполните `make owner ENV=prod DEPLOY_HOST=user@host`. Те же параметры выбирают удалённую станцию для `recover-owner` и `notifications`.
+
 ## Быстрый старт
 
 На macOS или Linux нужны Git, Make, Python 3.9+ и запущенный Docker с Compose v2. На Linux установите iproute2. Из корня проекта выполните
@@ -23,6 +25,10 @@ make up
 | --- | --- |
 | `make setup` | Подготовит сборку заранее. Первый `up` также делает это |
 | `make up LAN=1` | Поднимет [HTTPS в локальной сети](docs/lan.md) |
+| `make up PASSKEYS=1` | [Вход по ключу доступа](docs/access.md) на localhost |
+| `make owner` · `make recover-owner` | Одноразовые QR и ссылка для первого ключа или восстановления |
+| `make notifications` | Состояние [доставки уведомлений](docs/telegram.md) |
+| `make test-passkeys` | Проверка входа и временных допусков в Chromium |
 | `make pair` | Создаст одноразовый код ведущего для HTTPS на 5 минут |
 | `make up NETWORK=tailscale` | Использует настроенную приватную сеть Tailscale и её домен |
 | `make up NATIVE=1` | Соберёт сайт, Go API и воркер на хосте, LiveKit останется в Docker |

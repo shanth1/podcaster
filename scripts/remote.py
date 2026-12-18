@@ -90,7 +90,18 @@ def compose(release, *args):
             '-f', str(release / 'infrastructure' / filename), *args], check=True, env=env)
 
 
+def control(release, action):
+    web = 'signaliki-web' if configuration().get('GATEWAY') == 'external' else 'web'
+    compose(release, 'exec', '-T', web, '/station', '-admin', action)
+
+
 def idle(url, key):
+    # The running release may still predate the private control socket.
+    release = CURRENT.resolve(strict=True)
+    file = 'external.yaml' if configuration().get('GATEWAY') == 'external' else 'server.yaml'
+    manifest = release / 'infrastructure' / file
+    if manifest.exists() and 'STUDIO_ORIGIN:' in manifest.read_text():
+        return control(release, 'idle')
     client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
     body = json.dumps({'Key': key}).encode()
     req = urllib.request.Request(url + '/api/login', data=body, headers={'Content-Type': 'application/json'})
@@ -194,7 +205,7 @@ def activate(release, build):
     if build:
         compose(release, 'build')
     if previous:
-        idle(url, settings['STUDIO_KEY'])
+        idle(url, settings.get('STUDIO_KEY', ''))
     external = settings.get('GATEWAY') == 'external'
     args = ('up', '-d', '--wait', '--no-build')
     if not external:
@@ -235,6 +246,8 @@ def run(action, *args):
         raise RuntimeError('Run make provision first')
     settings = configuration()
     gateway = settings.get('GATEWAY', 'caddy')
+    if action in ('owner', 'recover-owner', 'notifications'):
+        return control(CURRENT.resolve(strict=True), action)
     if action == 'profile':
         profile = {'gateway': gateway}
         if gateway == 'external':

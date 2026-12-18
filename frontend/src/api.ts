@@ -9,6 +9,10 @@ export type Participant = {
 };
 export type Config = {
   authorized: boolean;
+  passkeys?: boolean;
+  owner?: boolean;
+  hostSession?: string;
+  channel?: string;
   access: boolean;
   room: string;
   guest?: Participant;
@@ -95,11 +99,19 @@ export class AccessLost extends Error {
     this.reason = reason;
   }
 }
+// Prevent a stale Studio tab from controlling a different sign-in in this browser.
+let hostSession = '';
 export async function request<T>(
   path: string,
   body?: object,
   headers?: Record<string, string>
 ): Promise<T> {
+  if (
+    hostSession &&
+    !['/api/config', '/api/access/begin', '/api/access/finish'].includes(path)
+  ) {
+    headers = { ...headers, 'X-Studio-Session': hostSession };
+  }
   const response = await fetch(path, {
     method: body ? 'POST' : 'GET',
     headers: body
@@ -172,6 +184,16 @@ export async function request<T>(
         'Настройки изменились. Попробуйте ещё раз.',
         'Settings changed. Try again.'
       ),
+      owner_required: t('Доступно только владельцу.', 'Owner access required.'),
+      passkey_failed: t(
+        'Не удалось подтвердить ключ. Проверьте срок действия и повторите попытку.',
+        'Check the key and expiry, then retry.'
+      ),
+      access_storage: t(
+        'Не удалось сохранить доступ. Проверьте диск станции.',
+        'Could not save access. Check station storage.'
+      ),
+      invalid_label: t('Сократите название.', 'Use a shorter label.'),
       slow_down: t(
         'Слишком часто. Подождите несколько секунд.',
         'Please wait a few seconds.'
@@ -182,6 +204,8 @@ export async function request<T>(
         t('Нет доступа. Обновите страницу.', 'Access denied. Reload the page.')
     );
   }
+  if (path === '/api/config' && location.pathname === '/studio')
+    hostSession = data.hostSession ?? '';
   return data;
 }
 export function guestHeaders(id?: string, call?: string) {

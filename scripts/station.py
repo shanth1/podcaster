@@ -33,7 +33,7 @@ def settings():
                 name, value = line.split('=', 1)
                 defaults[name] = value.strip()
     env = {**defaults, **os.environ}
-    for flag in ['LAN', 'GPU', 'MOCK', 'NATIVE']:
+    for flag in ['LAN', 'GPU', 'MOCK', 'NATIVE', 'PASSKEYS']:
         if env.get(flag, '0') not in ('0', '1'):
             raise ValueError(flag + ' must be 0 or 1')
     lan, gpu, mock = (env.get(k) == '1' for k in ['LAN', 'GPU', 'MOCK'])
@@ -41,6 +41,9 @@ def settings():
     if network not in ('tailscale', 'local', 'lan'):
         raise ValueError('NETWORK must be local, lan or tailscale')
     lan = network != 'local'
+    passkeys = env.get('PASSKEYS') == '1'
+    if passkeys and (mock or network == 'lan'):
+        raise ValueError('Passkeys require localhost or NETWORK=tailscale')
     if mock and (lan or gpu):
         raise ValueError('MOCK only supports localhost without GPU')
     site = env.get('SITE', 'default')
@@ -52,7 +55,7 @@ def settings():
     signal_port = int(env.get('SIGNAL_PORT', 18880 if lan else 17880))
     if not 1024 <= signal_port <= 65533:
         raise ValueError('Invalid SIGNAL_PORT')
-    return dict(network=network, signal=signal_port, auto_signal='SIGNAL_PORT' not in env, lan=lan, gpu=gpu, mock=mock, native=mock or gpu or env.get('NATIVE') == '1',
+    return dict(passkeys=passkeys, network=network, signal=signal_port, auto_signal='SIGNAL_PORT' not in env, lan=lan, gpu=gpu, mock=mock, native=mock or gpu or env.get('NATIVE') == '1',
                 site=site, port=port, ip=env.get('STATION_MEDIA_IP', ''),
                 recordings=str(Path(env.get('RECORDINGS_DIR', 'recordings')).resolve()))
 
@@ -88,6 +91,10 @@ def environment(s):
         env['STATION_TLS_DOMAIN'] = s['domain'] if cfg['network'] == 'tailscale' else ''
         Path("data/pair").mkdir(parents=True, exist_ok=True, mode=0o700)
         env.update(PAIR_DIR=str(ROOT / "data/pair"), STUDIO_KEY=secret('studio'), WATCH_KEY=secret('watch'))
+    env['STUDIO_ORIGIN'] = ''
+    if cfg.get('passkeys'):
+        env['STUDIO_ORIGIN'] = s['url']
+        env['STUDIO_DIR'] = str(ROOT / 'data/studio')
     if cfg['gpu']:
         env['BEVY_RENDERER'] = str(ROOT / 'renderer-bevy/target/release/station-bevy')
     return env
@@ -157,7 +164,9 @@ def status(s):
         print('LiveKit', s['signal'], 'TCP ·', s['signal']+1, 'TCP ·', s['signal']+2, 'UDP')
     print('Studio ', s['url'] + '/studio')
     print('Viewer ', s['url'] + '/watch')
-    if cfg['lan']:
+    if cfg.get('passkeys'):
+        print('Owner   make owner | make recover-owner')
+    elif cfg['lan']:
         crt = Path(s['tls']) / 'podcaster-ca.crt'
         print('Access  data/access/studio and data/access/watch')
         print('Owner   make pair')
@@ -231,6 +240,10 @@ def prepare(cfg):
         if not any(Path(tls).iterdir()) and all((old / name).is_file() for name in names):
             for name in names:
                 shutil.copyfile(old / name, Path(tls) / name)
+    if cfg.get('passkeys'):
+        Path('data/studio').mkdir(mode=0o700, parents=True, exist_ok=True)
+        if not cfg['lan']:
+            domain = 'localhost'
     domain = domain or host
     s = dict(config=cfg, ip=ip, host=host, domain=domain, tls=tls,
              signal=None if cfg['mock'] else media_ports(cfg, ip),
@@ -320,7 +333,16 @@ def dispatch(action, lock):
         start(cfg)
     elif not s:
         raise RuntimeError('Run make up first')
+    elif action in ('owner', 'recover-owner', 'notifications'):
+        if not s['config'].get('passkeys'):
+            raise RuntimeError('Start with PASSKEYS=1 or use ENV=prod for SSH')
+        if s['config']['native']:
+            sp.run(['bin/station-server', '-admin', action], env=environment(s), check=True)
+        else:
+            compose(s, 'exec', '-T', 'web', '/station', '-admin', action)
     elif action == 'pair':
+        if s['config'].get('passkeys'):
+            raise ValueError('Use make owner with PASSKEYS=1')
         if not s['config']['lan'] or not ready(s):
             raise ValueError('Pairing requires a running HTTPS station')
         pin = f'{secrets.randbelow(100000000):08d}'

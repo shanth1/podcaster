@@ -8,6 +8,11 @@ services:
         STATION_SITE: ${STATION_SITE:-default}
     user: "${DEV_UID}:${DEV_GID}"
     environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_ADMIN_CHAT_ID: ${TELEGRAM_ADMIN_CHAT_ID:-}
+      TELEGRAM_CHANNEL: ${TELEGRAM_CHANNEL:-}
+      STUDIO_ORIGIN: ${STUDIO_ORIGIN:-}
+      STUDIO_DIR: /studio
       STUDIO_KEY: ${STUDIO_KEY:-}
       WATCH_KEY: ${WATCH_KEY:-}
       WORKER_KEY: ${WORKER_KEY}
@@ -21,6 +26,7 @@ services:
       STATION_TLS_DOMAIN: ${STATION_TLS_DOMAIN:-}
       STATION_LAN_DIR: ${STATION_LAN_DIR:-}
     volumes:
+      - ../data/studio:/studio
       - ../data/pair:/pair
       - ${DEV_RECORDINGS}:/recordings
       - ${DEV_TLS}:/tls

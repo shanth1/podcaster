@@ -440,3 +440,38 @@
   margin: 0;
   accent-color: var(--accent);
 }
+.access-dialog {
+  width: min(580px, calc(100% - 24px));
+  max-height: 90dvh;
+  padding: 0 clamp(14px, 4vw, 24px) 24px;
+  margin: auto;
+  background: var(--bg);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.access-dialog::backdrop {
+  background: #080b13ac;
+}
+.access-dialog > .strip,
+.access-dialog > [role='alert'] {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  z-index: 2;
+  padding-block: 8px;
+}
+.access-dialog > [role='alert'] {
+  top: 60px;
+  color: var(--error);
+}
+.access-dialog section,
+.access-dialog article {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.access-dialog article {
+  font-size: 14px;
+}

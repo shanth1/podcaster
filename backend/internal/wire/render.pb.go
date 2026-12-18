@@ -203,18 +203,20 @@ func (x *ParticipantLevel) GetScreenGain() int32 {
 }
 
 type Job struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Lease         string                 `protobuf:"bytes,2,opt,name=lease,proto3" json:"lease,omitempty"`
-	Url           string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
-	Token         string                 `protobuf:"bytes,4,opt,name=token,proto3" json:"token,omitempty"`
-	Scene         string                 `protobuf:"bytes,5,opt,name=scene,proto3" json:"scene,omitempty"`
-	Revision      uint64                 `protobuf:"varint,8,opt,name=revision,proto3" json:"revision,omitempty"`
-	AllowEmpty    bool                   `protobuf:"varint,9,opt,name=allow_empty,json=allowEmpty,proto3" json:"allow_empty,omitempty"`
-	Levels        []*ParticipantLevel    `protobuf:"bytes,10,rep,name=levels,proto3" json:"levels,omitempty"`
-	Sources       []*VideoSource         `protobuf:"bytes,11,rep,name=sources,proto3" json:"sources,omitempty"`
-	Engine        string                 `protobuf:"bytes,12,opt,name=engine,proto3" json:"engine,omitempty"`
-	Effect        string                 `protobuf:"bytes,13,opt,name=effect,proto3" json:"effect,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Lease      string                 `protobuf:"bytes,2,opt,name=lease,proto3" json:"lease,omitempty"`
+	Url        string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
+	Token      string                 `protobuf:"bytes,4,opt,name=token,proto3" json:"token,omitempty"`
+	Scene      string                 `protobuf:"bytes,5,opt,name=scene,proto3" json:"scene,omitempty"`
+	Revision   uint64                 `protobuf:"varint,8,opt,name=revision,proto3" json:"revision,omitempty"`
+	AllowEmpty bool                   `protobuf:"varint,9,opt,name=allow_empty,json=allowEmpty,proto3" json:"allow_empty,omitempty"`
+	Levels     []*ParticipantLevel    `protobuf:"bytes,10,rep,name=levels,proto3" json:"levels,omitempty"`
+	Sources    []*VideoSource         `protobuf:"bytes,11,rep,name=sources,proto3" json:"sources,omitempty"`
+	Engine     string                 `protobuf:"bytes,12,opt,name=engine,proto3" json:"engine,omitempty"`
+	Effect     string                 `protobuf:"bytes,13,opt,name=effect,proto3" json:"effect,omitempty"`
+	// A revoked publisher is being replaced. Keep the live output running.
+	WaitForHost   bool `protobuf:"varint,14,opt,name=wait_for_host,json=waitForHost,proto3" json:"wait_for_host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -324,6 +326,13 @@ func (x *Job) GetEffect() string {
 		return x.Effect
 	}
 	return ""
+}
+
+func (x *Job) GetWaitForHost() bool {
+	if x != nil {
+		return x.WaitForHost
+	}
+	return false
 }
 
 type Output struct {
@@ -480,7 +489,7 @@ const file_contracts_render_proto_rawDesc = "" +
 	"\x04gain\x18\x02 \x01(\x05R\x04gain\x12$\n" +
 	"\vscreen_gain\x18\x03 \x01(\x05H\x00R\n" +
 	"screenGain\x88\x01\x01B\x0e\n" +
-	"\f_screen_gain\"\xdc\x02\n" +
+	"\f_screen_gain\"\x80\x03\n" +
 	"\x03Job\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05lease\x18\x02 \x01(\tR\x05lease\x12\x10\n" +
@@ -494,7 +503,8 @@ const file_contracts_render_proto_rawDesc = "" +
 	" \x03(\v2\x1e.podcaster.v1.ParticipantLevelR\x06levels\x123\n" +
 	"\asources\x18\v \x03(\v2\x19.podcaster.v1.VideoSourceR\asources\x12\x16\n" +
 	"\x06engine\x18\f \x01(\tR\x06engine\x12\x16\n" +
-	"\x06effect\x18\r \x01(\tR\x06effectJ\x04\b\x06\x10\aJ\x04\b\a\x10\bR\x04hostR\x05guest\"\xcc\x01\n" +
+	"\x06effect\x18\r \x01(\tR\x06effect\x12\"\n" +
+	"\rwait_for_host\x18\x0e \x01(\bR\vwaitForHostJ\x04\b\x06\x10\aJ\x04\b\a\x10\bR\x04hostR\x05guest\"\xcc\x01\n" +
 	"\x06Output\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05lease\x18\x02 \x01(\tR\x05lease\x12\x1a\n" +

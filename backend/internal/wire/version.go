@@ -1,5 +1,5 @@
 package wire
 
-// Protocol 3 requires independent screen audio. A worker that ignores
-// screen_gain must not acknowledge the program mix as applied.
-const Protocol = 3
+// Protocol 4 keeps the output alive while the revoked host is replaced.
+// Older workers would stop the live run after one minute without input.
+const Protocol = 4

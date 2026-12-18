@@ -315,7 +315,10 @@ export function Desk({
           share={station.share}
         />
       )}
-      <Archive state={desk?.record} />
+      <Archive
+        canDelete={!config.passkeys || !!config.owner}
+        state={desk?.record}
+      />
     </section>
   );
 }

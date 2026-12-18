@@ -31,7 +31,7 @@ func (m *controlledMedia) DisconnectParticipant(call, identity string) error {
 	m.disconnected = append(m.disconnected, call+"/"+identity)
 	return nil
 }
-func (m *controlledMedia) Token(run, identity, role string) (string, error) {
+func (m *controlledMedia) SessionToken(run, identity, role, session string) (string, error) {
 	if m.tokenErr != nil {
 		return "", m.tokenErr
 	}
@@ -206,11 +206,11 @@ func TestStudioLifecycle(t *testing.T) {
 		t.Fatal("chat must contain only the public author ID")
 	}
 	beforeKick := currentSharing(t, s, host)
-	if !s.AcceptSignal(beforeKick.Call.ID, first.Identity) || s.AcceptSignal("other", first.Identity) {
+	if !s.AcceptSignal(beforeKick.Call.ID, first.Identity, "") || s.AcceptSignal("other", first.Identity, "") {
 		t.Fatal("incorrect live membership check")
 	}
 	post("/api/studio/kick", `{"id":"`+first.ID+`","revision":`+jsonNumber(beforeKick.Call.Revision)+`}`, host, 200)
-	if s.AcceptSignal(beforeKick.Call.ID, first.Identity) || !s.AcceptSignal(beforeKick.Call.ID, second.Identity) {
+	if s.AcceptSignal(beforeKick.Call.ID, first.Identity, "") || !s.AcceptSignal(beforeKick.Call.ID, second.Identity, "") {
 		t.Fatal("signal authorization did not follow targeted removal")
 	}
 	post("/api/guest", "{}", firstCookie, 403)

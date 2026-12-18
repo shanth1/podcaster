@@ -36,6 +36,8 @@ message Job {
   repeated VideoSource sources = 11;
   string engine = 12;
   string effect = 13;
+  // A revoked publisher is being replaced. Keep the live output running.
+  bool wait_for_host = 14;
 }
 message Output {
   string id = 1;

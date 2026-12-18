@@ -45,6 +45,7 @@ type session struct {
 	id, worker, lease string
 	token             string
 	allowEmpty        bool
+	waitForHost       bool
 	last              time.Time
 	segments          []segment
 	failed            chan error
@@ -132,6 +133,15 @@ func (b *Bus) Run(ctx context.Context, job broadcast.Job, ready func()) error {
 	}
 }
 
+// WaitForHost disarms the input timeout only for the current assignment.
+func (b *Bus) WaitForHost(run string, waiting bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if s := b.current; s != nil && s.id == run {
+		s.waitForHost = waiting
+	}
+}
+
 func (b *Bus) Poll(ctx context.Context, w *wire.Worker) (*wire.Job, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -156,7 +166,7 @@ func (b *Bus) Poll(ctx context.Context, w *wire.Worker) (*wire.Job, error) {
 	if s.worker == "" && !candidate.capabilities().supports(b.target(b.engines(now))) {
 		return &wire.Job{}, nil
 	}
-	msg := &wire.Job{Engine: b.mix.Engine, Effect: b.mix.Effect, Id: s.id, Lease: s.lease, Scene: b.mix.Scene, Revision: b.mix.Revision, AllowEmpty: s.allowEmpty}
+	msg := &wire.Job{Engine: b.mix.Engine, Effect: b.mix.Effect, Id: s.id, Lease: s.lease, Scene: b.mix.Scene, Revision: b.mix.Revision, AllowEmpty: s.allowEmpty, WaitForHost: s.waitForHost}
 	for _, src := range b.mix.Sources {
 		msg.Sources = append(msg.Sources, &wire.VideoSource{Owner: src.Owner, Kind: src.Kind})
 	}
