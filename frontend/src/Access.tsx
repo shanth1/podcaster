@@ -21,7 +21,9 @@ function KeyName() {
   );
 }
 export function SignIn({ access, status }: { access: Access; status: string }) {
-  const { invite, busy, error } = access;
+  const { invite, invitation, previewError, busy, error } = access;
+  const host = invitation?.role === 'host' ? invitation : undefined;
+  const ready = !invite || !!invitation;
   return (
     <form
       className="stack"
@@ -29,22 +31,48 @@ export function SignIn({ access, status }: { access: Access; status: string }) {
         e.preventDefault();
         const form = new FormData(e.currentTarget);
         void access.login(
-          form.get('duration') === 'long',
+          form.has('remember'),
           String(form.get('label') ?? '')
         );
       }}
     >
-      {invite ? (
+      {host ? (
         <>
-          <h2>{t('Регистрация ключа', 'Register a passkey')}</h2>
+          <h2>
+            {host.name}
+            {t(', вас пригласили вести эфир', ', you’re invited to host')}
+          </h2>
+          <p>
+            {t('Доступ к Рубке до ', 'Studio access until ')}
+            <strong>
+              <time dateTime={host.until}>{date(host.until)}</time>
+            </strong>{' '}
+            {t('по вашему времени', 'in your local time')}
+          </p>
           <p className="hint">
             {t(
-              'Создайте ключ только по ссылке, которую вы запросили у владельца или получили через SSH.',
-              'Only use a link requested from the owner or issued via SSH.'
+              'Создайте ключ доступа для повторного входа. На этом устройстве вход сохранится до конца допуска, максимум на 30 дней.',
+              'Create a passkey to sign in again. This device will stay signed in until access ends, for up to 30 days.'
+            )}
+          </p>
+        </>
+      ) : invitation?.role === 'owner' ? (
+        <>
+          <h2>{t('Ключ владельца', 'Owner passkey')}</h2>
+          <p className="hint">
+            {t(
+              'Ключ действует до отзыва. Используйте только свою ссылку из терминала.',
+              'Your passkey stays valid until revoked. Only use your own terminal link.'
             )}
           </p>
           <KeyName />
         </>
+      ) : invite ? (
+        !previewError && (
+          <p role="status">
+            {t('Проверяем приглашение…', 'Checking invitation…')}
+          </p>
+        )
       ) : (
         <p className="hint">
           {t(
@@ -53,24 +81,32 @@ export function SignIn({ access, status }: { access: Access; status: string }) {
           )}
         </p>
       )}
-      <SelectControl
-        name="duration"
-        label={t('Срок входа', 'Session duration')}
-        defaultValue="short"
-      >
-        <option value="short">
-          {t('Временно · 12 часов', 'Temporary · 12 hours')}
-        </option>
-        <option value="long">
-          {t('Личное устройство · 30 дней', 'Personal device · 30 days')}
-        </option>
-      </SelectControl>
-      {(error || status) && <p role="alert">{error || status}</p>}
-      <Action type="submit" disabled={busy}>
-        {invite
-          ? t('Создать ключ доступа', 'Create passkey')
-          : t('Войти с ключом доступа', 'Sign in with a passkey')}
-      </Action>
+      {ready && !host && (
+        <label className="remember-browser">
+          <input type="checkbox" name="remember" />
+          <span>
+            {t('Запомнить вход в этом браузере', 'Remember me in this browser')}
+            <small>
+              {t(
+                'До 30 дней. Без отметки — до 12 часов.',
+                'Up to 30 days. Otherwise up to 12 hours.'
+              )}
+            </small>
+          </span>
+        </label>
+      )}
+      {(previewError || error || status) && (
+        <p role="alert">{previewError || error || status}</p>
+      )}
+      {ready && (
+        <Action type="submit" disabled={busy}>
+          {host
+            ? t('Создать ключ и войти', 'Create passkey and sign in')
+            : invite
+              ? t('Создать ключ доступа', 'Create passkey')
+              : t('Войти с ключом доступа', 'Sign in with a passkey')}
+        </Action>
+      )}
       {invite ? (
         <Action variant="quiet" disabled={busy} onClick={access.cancel}>
           {t('Отмена', 'Cancel')}

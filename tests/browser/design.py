@@ -42,7 +42,7 @@ def check_preview(browser, width, height):
         page.wait_for_url(url + "#" + module)
 
     modules = page.locator("button.sl-module")
-    expect(modules).to_have_count(4)
+    expect(modules).to_have_count(5)
     assert modules.evaluate_all("""links => links.every(link => {
         const rect = link.getBoundingClientRect();
         const label = link.querySelector('.sl-caption').getBoundingClientRect();
@@ -52,6 +52,11 @@ def check_preview(browser, width, height):
     })""")
     expect(page.get_by_role("button", name="RU", exact=True)).to_have_attribute("aria-pressed", "true")
     capture("map")
+    page.locator("button.sl-module[data-signal=contact]").focus()
+    page.keyboard.press("Space")
+    expect(page.locator(".readout h2")).to_have_text("Связь")
+    expect(page.locator(".readout button:disabled")).to_have_count(2)
+    capture("contact")
     if width == 1280:
         sky = page.locator(".sl-near")
         start = sky.evaluate("el => getComputedStyle(el).transform")

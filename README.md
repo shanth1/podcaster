@@ -10,6 +10,8 @@
 
 На VPS после активации выполните `make owner ENV=prod DEPLOY_HOST=user@host`. Те же параметры выбирают удалённую станцию для `recover-owner` и `notifications`.
 
+В [«Связи»](docs/telegram.md) зрители открывают канал и бота для подписки на эфиры и обратной связи. Бот начинает принимать сообщения после настройки `TELEGRAM_BOT_TOKEN`. [Деплой с внешним Gateway](docs/deploy.md#обновление-и-откат) повторно использует части образов на VPS. Для полной передачи выполните `make deploy FULL=1`.
+
 ## Быстрый старт
 
 На macOS или Linux нужны Git, Make, Python 3.9+ и запущенный Docker с Compose v2. На Linux установите iproute2. Из корня проекта выполните

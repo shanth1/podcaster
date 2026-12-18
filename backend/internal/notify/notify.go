@@ -18,6 +18,7 @@ const (
 
 type Event struct {
 	ID, Kind, Run, Text string
+	EnglishText         string // Optional translation for English-speaking recipients.
 	Audience            Audience
 	Expires             time.Time
 	// A queued announcement can cease to be public before delivery.
@@ -30,6 +31,7 @@ type Adapter interface {
 type Route struct {
 	Audience Audience
 	Adapter  Adapter
+	Timeout  time.Duration // Defaults to six seconds for a single delivery.
 }
 type Status struct {
 	Adapter               string
@@ -136,7 +138,11 @@ func (w *worker) deliver(ctx context.Context, e Event) string {
 		if !time.Now().Before(e.Expires) || e.Relevant != nil && !e.Relevant() {
 			return "skipped"
 		}
-		c, cancel := context.WithTimeout(ctx, min(6*time.Second, time.Until(e.Expires)))
+		timeout := w.Timeout
+		if timeout <= 0 {
+			timeout = 6 * time.Second
+		}
+		c, cancel := context.WithTimeout(ctx, min(timeout, time.Until(e.Expires)))
 		err := w.Adapter.Send(c, e)
 		cancel()
 		if err == nil {

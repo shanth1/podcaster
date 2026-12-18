@@ -110,10 +110,23 @@ func run() error {
 	var store *access.Store
 	var routes []notify.Route
 	var channel string
+	var bot *telegram.Bot
+	var botLink func() string
+	adminChat := os.Getenv("TELEGRAM_ADMIN_CHAT_ID")
+	token := os.Getenv("TELEGRAM_BOT_TOKEN")
 	if origin != "" {
-		routes, channel, err = telegram.Routes(os.Getenv("TELEGRAM_BOT_TOKEN"), os.Getenv("TELEGRAM_ADMIN_CHAT_ID"), os.Getenv("TELEGRAM_CHANNEL"))
+		routes, channel, err = telegram.Routes(token, adminChat, os.Getenv("TELEGRAM_CHANNEL"))
 		if err != nil {
-			log.Printf("notifications disabled: %v", err)
+			log.Printf("Telegram routes disabled: %v", err)
+		}
+		if token != "" {
+			bot, err = telegram.OpenBot(dir, token, adminChat)
+			if err != nil {
+				log.Printf("Telegram polling disabled: %v", err)
+			} else {
+				botLink = bot.Link
+				routes = append(routes, notify.Route{Audience: notify.Viewers, Adapter: bot, Timeout: 5 * time.Minute})
+			}
 		}
 	}
 	hub := notify.New(routes...)
@@ -124,7 +137,12 @@ func run() error {
 			return err
 		}
 	}
-	app := studio.New(studio.Config{Access: store, Origin: origin, Channel: channel, Notifications: hub, PairDir: os.Getenv("PAIR_DIR"), Web: assets, SignalURL: signalURL, StudioKey: key, WatchKey: watch, Secure: remote, Room: site.Room, Chat: site.Chat}, bridge, env("RENDER_SIGNAL_URL", signalURL), workerKey, env("RECORDINGS_DIR", "recordings"))
+	app := studio.New(studio.Config{
+		Access: store, Origin: origin, Channel: channel, BotLink: botLink,
+		Feedback: adminChat != "", Notifications: hub, PairDir: os.Getenv("PAIR_DIR"),
+		Web: assets, SignalURL: signalURL, StudioKey: key, WatchKey: watch,
+		Secure: remote, Room: site.Room, Chat: site.Chat,
+	}, bridge, env("RENDER_SIGNAL_URL", signalURL), workerKey, env("RECORDINGS_DIR", "recordings"))
 	defer app.Close()
 	if store != nil {
 		adminServer, err := serveControl(dir, store, hub, app)
@@ -146,6 +164,9 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if bot != nil {
+		go bot.Run(ctx)
+	}
 	go app.MonitorSources(ctx, bridge.Publishers)
 	handler := bridge.Signaling(app, api, app.AcceptSignal)
 	if *lanDir != "" {

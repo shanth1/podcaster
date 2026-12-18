@@ -43,7 +43,25 @@ func TestTelegramDestinations(t *testing.T) {
 	if _, _, err := Routes("123:dummy", "-100123", "@station"); err == nil {
 		t.Fatal("accepted public admin destination")
 	}
+	if routes, link, err := Routes("", "", "@station"); err != nil || len(routes) != 0 || link != "https://t.me/station" {
+		t.Fatal("channel-only link")
+	}
 	if routes, _, err := Routes("", "", ""); err != nil || len(routes) != 0 {
 		t.Fatal("disabled Telegram configured a route")
+	}
+}
+
+func TestAnnouncementMarkup(t *testing.T) {
+	e := notify.Event{Kind: "live", Text: "В эфире\n\nНачали!", EnglishText: "We’re live!\n\nWatch → https://station.example.org/watch"}
+	body := announcement(123, e, "en")
+	if body["parse_mode"] != "HTML" || body["text"] != "<b>We’re live!</b>\n\nWatch → https://station.example.org/watch" {
+		t.Fatal(body)
+	}
+	security := announcement("456", notify.Event{Kind: "security", Text: "Вход · <b>A & B</b>"}, "ru")
+	if security["text"] != "<b>🔐 Доступ к Рубке</b>\n\nВход · &lt;b&gt;A &amp; B&lt;/b&gt;" {
+		t.Fatal(security)
+	}
+	if _, ok := message("456", "feedback\n\n<b>text</b>")["parse_mode"]; ok {
+		t.Fatal("feedback treated as markup")
 	}
 }

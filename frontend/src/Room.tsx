@@ -70,14 +70,14 @@ export default function Room(display: Display) {
               </span>
             )}
             {host && config?.passkeys && <AccessPanel access={access} />}
-            {viewer && config?.channel && (
+            {viewer && (config?.bot || config?.channel) && (
               <ActionLink
-                href={config.channel}
+                href="/?module=contact"
                 target="_blank"
                 rel="noopener noreferrer"
                 variant="quiet"
               >
-                {t('Анонсы в Telegram', 'Telegram alerts')}
+                {t('Связь', 'Contact')}
               </ActionLink>
             )}
             {host && (

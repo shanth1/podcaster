@@ -86,3 +86,26 @@
     padding-inline: 1px;
   }
 }
+.module-links {
+  display: flex;
+  gap: 8px;
+}
+.module-links > * {
+  flex: 1;
+  text-align: center;
+}
+@media (min-width: 720px) {
+  .module-links {
+    flex-shrink: 0;
+  }
+  .module-links > * {
+    white-space: nowrap;
+  }
+}
+@media (max-width: 719px) {
+  .module-links > *.sl-action,
+  .module-links > *.sl-secondary {
+    padding-inline: 6px;
+    font-size: 15px;
+  }
+}

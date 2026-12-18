@@ -35,6 +35,44 @@ def register(page, link):
     assert '#' not in page.url
 
 
+def contact(browser, url):
+    bot = 'https://t.me/demo_bot?start=alerts'
+    channel = 'https://t.me/demo_channel'
+    for width, language, config in [
+        (320, 'ru', dict(bot=bot, channel=channel, feedback=True)),
+        (390, 'en', dict(bot=bot, feedback=False)),
+        (1200, 'en', dict(channel=channel)),
+        (1200, 'ru', {}),
+    ]:
+        page = browser.new_page(viewport=dict(width=width, height=800), reduced_motion='reduce')
+        page.add_init_script(f"localStorage.setItem('language','{language}')")
+
+        def configure(route):
+            response = route.fetch()
+            route.fulfill(response=response, json={**response.json(), **config})
+
+        page.route('**/api/config', configure)
+        with page.expect_response('**/api/config'):
+            page.goto(url + '/?module=contact')
+        target = page.locator('.sl-module[data-signal=contact]')
+        if config:
+            expect(target).to_have_attribute('aria-pressed', 'true')
+            expect(page.locator('.readout h2')).to_have_text('Связь' if language == 'ru' else 'Contact')
+            expect(page.locator('.readout a')).to_have_count(int('bot' in config) + int('channel' in config))
+            assert page.locator('.readout a').evaluate_all('links => links.map(a => a.href)') == [
+                config[key] for key in ('bot', 'channel') if key in config]
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            if width == 320:
+                click(page, 'Список')
+                expect(target).to_have_attribute('aria-pressed', 'true')
+                page.goto(url + '/watch')
+                expect(page.get_by_role('link', name='Связь')).to_have_attribute('href', '/?module=contact')
+        else:
+            expect(target).to_have_count(0)
+            expect(page.locator('.sl-module[aria-pressed=true]')).to_have_attribute('data-signal', 'station')
+        page.close()
+
+
 def exercise(browser, url, admin):
     owner = device(browser)
     host = device(browser, 390)
@@ -57,9 +95,18 @@ def exercise(browser, url, admin):
     expect(panel.get_by_text('USB',exact=True)).to_be_visible()
     assert owner.request.get(url+'/api/studio/sharing',headers={'X-Studio-Session':'stale'}).status==403
     owner.get_by_label('Имя ведущего').fill('Михаил')
+    owner.get_by_label('Срок допуска').select_option('1')
     click(owner, 'Пригласить ведущего')
     invite = owner.get_by_label('Одноразовая ссылка ведущего').input_value()
-    register(host, invite)
+    host.goto(invite)
+    expect(host.get_by_role('heading',name="Михаил, вас пригласили вести эфир")).to_be_visible()
+    expect(host.locator('form select, form input')).to_have_count(0)
+    until=host.locator('time').get_attribute('datetime')
+    click(host,'Создать ключ и войти')
+    expect(host.get_by_role('button',name='Доступ к Рубке')).to_be_visible()
+    assert '#' not in host.url
+    session=host.request.get(url+'/api/access').json()['Sessions'][0]
+    assert session['Until']==until
     click(host, 'Доступ к Рубке')
     expect(host.locator('.access-dialog').get_by_text('Михаил', exact=True).first).to_be_visible()
     assert host.get_by_text('Ключи владельца').count() == 0
@@ -71,6 +118,7 @@ def exercise(browser, url, admin):
     assert host.request.post(url+'/api/access/begin',data={'kind':'register','invite':invite.split('=')[-1]},
                              headers={'Origin':url}).status == 403
     click(host, 'Выйти из Рубки')
+    expect(host.get_by_role('checkbox',name='Запомнить вход',exact=False)).not_to_be_checked()
     click(host, 'Войти с ключом доступа')
     expect(host.get_by_role('button', name='Доступ к Рубке')).to_be_visible()
     click(owner, 'Обновить')
@@ -123,6 +171,7 @@ with tempfile.TemporaryDirectory(dir='tmp') as tmp:
         with sync_playwright() as pw:
             browser=pw.chromium.launch()
             exercise(browser,url,admin)
+            contact(browser, url)
             browser.close()
         print('Passkeys OK')
     finally:

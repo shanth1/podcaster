@@ -10,6 +10,14 @@ import { Indicator } from '../../../signaliki/indicators';
 function directory({ mix, record }: Status, voted: boolean) {
   const guests = mix.length - 1;
   return {
+    contact: {
+      state: 'idle',
+      status: 'Telegram',
+      detail: t(
+        'В боте можно включить уведомления об эфирах и написать нам.',
+        'Turn on live alerts or send us a message in the bot.'
+      ),
+    },
     station: {
       state: 'active',
       status: t('В эфире', 'Live'),
@@ -81,7 +89,9 @@ export function Home({
 }) {
   const [list, setList] = useState(false);
   const data = directory(status, voted);
-  const names = projectNames();
+  const names = { ...projectNames(), contact: t('Связь', 'Contact') };
+  const [contact, showContact] = useState(false);
+  const current = contact ? 'contact' : selected;
   return (
     <main className="map-view">
       <div className="map-bar">
@@ -96,19 +106,32 @@ export function Home({
       </div>
       <Station
         names={names}
-        selected={selected}
-        select={select}
+        contact
+        selected={current}
+        select={(id) => {
+          showContact(id === 'contact');
+          if (id !== 'contact') select(id);
+        }}
         data={data}
         list={list}
       />
-      <div className="readout" id="selection" data-signal={selected}>
+      <div className="readout" id="selection" data-signal={current}>
         <div aria-live="polite" aria-atomic="true">
-          <h2>{names[selected]}</h2>
-          <p>{data[selected].detail}</p>
+          <h2>{names[current]}</h2>
+          <p>{data[current].detail}</p>
         </div>
-        <ActionLink href={'#' + selected}>
-          {data[selected].action} <Icon name="open" />
-        </ActionLink>
+        {contact ? (
+          <div className="module-links">
+            <Action disabled>{t('Открыть бота', 'Open bot')}</Action>
+            <Action disabled variant="secondary">
+              {t('Канал', 'Channel')}
+            </Action>
+          </div>
+        ) : (
+          <ActionLink href={'#' + selected}>
+            {data[selected].action} <Icon name="open" />
+          </ActionLink>
+        )}
       </div>
     </main>
   );

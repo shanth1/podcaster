@@ -1,42 +1,45 @@
 import { StationModule, Dock, type Layout } from './StationModule';
 import { useMediaQuery } from '../surface';
-import { modules, type Module } from './model';
+import { modules, type Selection } from './model';
 import { ModuleArt } from './ModuleArt';
 import './home.css';
 import { Truss } from './Structure';
 import type { IndicatorState } from '../indicators';
 import './station.css';
 
-const desktop: Layout<Module> = {
+const desktop: Layout<Selection> = {
   width: 1120,
   height: 550,
   hub: { x: 560, y: 308 },
   slots: {
     station: { x: 560, y: 308 },
-    studio: { x: 560, y: 150, above: true },
+    contact: { x: 680, y: 150, above: true },
+    studio: { x: 440, y: 150, above: true },
     radio: { x: 287, y: 308 },
     arcade: { x: 833, y: 308 },
   },
 };
-const phone: Layout<Module> = {
+const phone: Layout<Selection> = {
   width: 460,
   height: 710,
   hub: { x: 230, y: 342 },
   slots: {
     station: { x: 230, y: 540 },
-    studio: { x: 230, y: 159, above: true },
+    contact: { x: 348, y: 159, above: true },
+    studio: { x: 112, y: 159, above: true },
     radio: { x: 104, y: 342 },
     arcade: { x: 356, y: 342 },
   },
 };
 
 type Props = {
-  names: Record<Module, string>;
-  selected: Module;
-  select: (id: Module) => void;
+  names: Record<Selection, string>;
+  contact?: boolean;
+  selected: Selection;
+  select: (id: Selection) => void;
   list: boolean;
   data: Record<
-    Module,
+    Selection,
     {
       state: IndicatorState;
       status: string;
@@ -46,10 +49,23 @@ type Props = {
     }
   >;
 };
-export function Station({ names, selected, select, list, data }: Props) {
+export function Station({
+  names,
+  selected,
+  select,
+  list,
+  data,
+  contact,
+}: Props) {
   const wide = useMediaQuery('(min-width:720px)');
-  const { width, height, hub, slots } = wide ? desktop : phone;
-  const controls = modules.map((id) => (
+  const { width, height, hub, slots: layout } = wide ? desktop : phone;
+  const slots = contact
+    ? layout
+    : { ...layout, studio: { ...layout.studio, x: hub.x } };
+  const visible: readonly Selection[] = contact
+    ? [...modules, 'contact']
+    : modules;
+  const controls = visible.map((id) => (
     <StationModule
       key={id}
       signal={id}
@@ -80,8 +96,12 @@ export function Station({ names, selected, select, list, data }: Props) {
           stroke="var(--muted)"
           fill="var(--bg)"
         >
-          <Truss width={width} y={wide ? hub.y : slots.studio.y} wide={wide} />
-          {modules.map((id) => (
+          <Truss
+            width={width}
+            y={wide ? hub.y : contact ? slots.station.y : slots.studio.y}
+            wide={wide}
+          />
+          {visible.map((id) => (
             <Dock key={id} from={hub} to={slots[id]} state={data[id].state} />
           ))}
           {!wide && (

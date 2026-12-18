@@ -22,6 +22,9 @@ type Overview = {
     Until: string;
   }[];
 };
+type Invitation =
+  | { role: 'owner' }
+  | { role: 'host'; name: string; until: string };
 type Creation = { publicKey: PublicKeyCredentialCreationOptionsJSON };
 type Assertion = { publicKey: PublicKeyCredentialRequestOptionsJSON };
 
@@ -68,6 +71,30 @@ export function useAccess(session?: string) {
       ? location.hash.slice(10)
       : ''
   );
+  const [preview, setPreview] = useState<{
+    token: string;
+    info?: Invitation;
+    error?: string;
+  }>();
+  const current = preview?.token === invite ? preview : undefined;
+  useEffect(() => {
+    if (!invite) return;
+    let active = true;
+    void post<Invitation>('/api/access/begin', {
+      kind: 'preview',
+      invite,
+    }).then(
+      (info) => {
+        if (active) setPreview({ token: invite, info });
+      },
+      (e: Error) => {
+        if (active) setPreview({ token: invite, error: e.message });
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [invite]);
   const [data, setData] = useState<Overview>();
   const [link, setLink] = useState('');
   const [error, setError] = useState('');
@@ -128,7 +155,10 @@ export function useAccess(session?: string) {
     error,
     busy,
     invite,
+    invitation: current?.info,
+    previewError: current?.error,
     cancel: () => {
+      setPreview(undefined);
       setInvite('');
       setError('');
     },

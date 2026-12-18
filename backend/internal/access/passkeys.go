@@ -83,9 +83,13 @@ func (s *Store) begin(w http.ResponseWriter, r *http.Request) {
 		f.session = a.ID
 		opts, data, err := s.web.BeginLogin(p, wa.WithUserVerification(protocol.VerificationRequired))
 		s.start(w, f, opts, data, err)
-	case "register":
+	case "preview", "register":
 		f.invite = hash(in.Invite)
 		if f.invite == s.bootstrap && time.Now().Before(s.deadline) {
+			if in.Kind == "preview" {
+				httpapi.JSON(w, 200, map[string]string{"role": "owner"})
+				return
+			}
 			f.kind = "bootstrap"
 			f.person = rand.Text()
 			s.register(w, &Person{ID: f.person, Name: "Owner"}, f)
@@ -93,6 +97,10 @@ func (s *Store) begin(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, p := range s.data.People {
 			if p.InviteHash == f.invite && p.active() && time.Now().Before(p.InviteUntil) {
+				if in.Kind == "preview" {
+					httpapi.JSON(w, 200, map[string]any{"role": "host", "name": p.Name, "until": p.Until})
+					return
+				}
 				f.person = p.ID
 				s.register(w, p, f)
 				return
@@ -231,7 +239,7 @@ func (s *Store) finish(w http.ResponseWriter, r *http.Request) {
 		}
 		now := time.Now()
 		until := now.Add(12 * time.Hour)
-		if f.remember {
+		if f.kind == "register" || f.remember {
 			until = now.Add(30 * 24 * time.Hour)
 		}
 		if !p.Until.IsZero() && p.Until.Before(until) {

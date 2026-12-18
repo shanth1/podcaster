@@ -13,6 +13,8 @@ export type Config = {
   owner?: boolean;
   hostSession?: string;
   channel?: string;
+  bot?: string;
+  feedback?: boolean;
   access: boolean;
   room: string;
   guest?: Participant;

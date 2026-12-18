@@ -1,5 +1,5 @@
 import { memo, useId } from 'react';
-import type { Module } from './model';
+import type { Selection } from './model';
 import './art.css';
 
 const accent = 'var(--signal-ink)',
@@ -191,7 +191,30 @@ function Fracture() {
   );
 }
 
+function Contact() {
+  return (
+    <g>
+      <rect x="-47" y="-35" width="94" height="70" rx="14" fill={bg} />
+      <rect x="-40" y="-28" width="80" height="56" rx="9" stroke={edge} />
+      <path
+        d="M-32-18H32V18H-32ZM-32-18L0 5 32-18M-32 18L-9-2M32 18L9-2"
+        stroke={accent}
+        strokeWidth="2"
+      />
+      <path d="M0-35V-48M-10-35L0-48 10-35" strokeWidth="2" />
+      <circle cy="-49" r="3" fill={accent} />
+      <path
+        d="M-11-54Q0-65 11-54M-18-59Q0-76 18-59"
+        stroke={accent}
+        strokeWidth="2"
+      />
+      <path d="M-31 31H31" strokeDasharray="1 3" />
+    </g>
+  );
+}
+
 const details = {
+  contact: Contact,
   station: Hub,
   studio: Bridge,
   radio: Receiver,
@@ -202,7 +225,7 @@ export const ModuleArt = memo(function ModuleArt({
   guests,
   recording,
 }: Lamps & {
-  project: Module;
+  project: Selection;
 }) {
   const pattern = useId();
   const Detail = details[project];

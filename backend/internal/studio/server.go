@@ -31,6 +31,8 @@ type Config struct {
 	Access                         *access.Store
 	Notifications                  *notify.Hub
 	Origin, Channel                string
+	BotLink                        func() string
+	Feedback                       bool
 	Web                            fs.FS
 	SignalURL, StudioKey, WatchKey string
 	Secure                         bool
@@ -267,6 +269,12 @@ func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 		result["passkeys"] = true
 		result["owner"] = id.Owner
 		result["hostSession"] = id.Session
+	}
+	if s.cfg.BotLink != nil {
+		if link := s.cfg.BotLink(); link != "" {
+			result["bot"] = link
+			result["feedback"] = s.cfg.Feedback
+		}
 	}
 	if s.cfg.Channel != "" {
 		result["channel"] = s.cfg.Channel

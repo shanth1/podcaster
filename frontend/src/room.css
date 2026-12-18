@@ -475,3 +475,24 @@
 .access-dialog article {
   font-size: 14px;
 }
+
+.room .remember-browser {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  min-height: 44px;
+  gap: 12px;
+}
+.room .remember-browser input {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  accent-color: var(--signal-ink);
+}
+.remember-browser small {
+  display: block;
+  margin-top: 3px;
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--muted);
+}
