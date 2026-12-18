@@ -1,3 +1,4 @@
+import io
 import os
 from pathlib import Path
 import shutil
@@ -29,6 +30,49 @@ class ExternalDeployment(unittest.TestCase):
             self.assertFalse(remote.server_render(dict(settings, SERVER_RENDER='0')))
         with self.assertRaises(ValueError):
             remote.server_render({'SERVER_RENDER': 'no'})
+
+    def test_delta_preserves_docker_tar_and_rejects_bad_cache(self):
+        def bundle(version):
+            stage = self.root / str(version)
+            stage.mkdir()
+            image = stage / 'web.tar'
+            with tarfile.open(image, 'w') as archive:
+                for name, blob in [('manifest', bytes(version)), ('layer', b'x' * 200001)]:
+                    entry = tarfile.TarInfo(name)
+                    entry.size = len(blob)
+                    archive.addfile(entry, io.BytesIO(blob))
+            original = image.read_bytes()
+            deploy.pack_layers(stage, ['web.tar'], set(remote.cached_parts()))
+            image.unlink()
+            return stage, original
+
+        for version in (1, 2):
+            stage, original = bundle(version)
+            if version == 2:
+                self.assertLess(sum(p.stat().st_size for p in (stage / 'parts').iterdir()), 20000)
+            remote.restore_images(stage)
+            self.assertEqual((stage / 'web.tar').read_bytes(), original)
+            remote.restore_images(stage)  # full archive needs no processing
+        stage, _ = bundle(3)
+        layer = max((self.root / 'image-cache').iterdir(), key=lambda p: p.stat().st_size)
+        layer.write_bytes(b'broken')
+        with self.assertRaisesRegex(RuntimeError, 'FULL=1'):
+            remote.restore_images(stage)
+        self.assertNotIn(layer.name, remote.cached_parts())
+
+    @patch('scripts.deploy.sp.Popen')
+    def test_upload_progress_and_ssh_error(self, popen):
+        proc = popen.return_value.__enter__.return_value
+        proc.wait.return_value = 0
+        data = b'x' * 310000
+        with patch('sys.stdout', new_callable=io.StringIO) as log:
+            deploy.upload_archive('station', 'bundle.tar.gz', io.BytesIO(data))
+        self.assertIn('100.0%', log.getvalue())
+        self.assertIn('MB/s', log.getvalue())
+        self.assertEqual(b''.join(c.args[0] for c in proc.stdin.write.call_args_list), data)
+        proc.wait.return_value = 255
+        with self.assertRaises(subprocess.CalledProcessError):
+            deploy.upload_archive('station', 'bundle.tar.gz', io.BytesIO(data))
 
     def test_external_package_and_routes(self):
         # A tiny Git tree exercises the actual archive workflow without a Docker daemon.

@@ -1,5 +1,7 @@
 """Runs over SSH. Keep credentials and recordings outside release directories."""
 import fcntl
+import hashlib
+import shutil
 import http.cookiejar
 import json
 import os
@@ -158,6 +160,51 @@ def gateway_configs(release, settings):
         (directory / (domain + '.conf')).write_text(config)
 
 
+def cached_parts():
+    directory = BASE / 'image-cache'
+    return [p.name for p in directory.glob('*') if re.fullmatch('[a-f0-9]{64}', p.name) and p.is_file()]
+
+
+def restore_images(stage):
+    index = stage / 'images.json'
+    if not index.exists():  # FULL=1 or an older client
+        return
+    images = json.loads(index.read_text())
+    if 'web.tar' not in images or set(images) - {'web.tar', 'render.tar'}:
+        raise ValueError('Unexpected Docker bundle')
+    cache = BASE / 'image-cache'
+    cache.mkdir(mode=0o700, exist_ok=True)
+    needed = set()
+    for name, parts in images.items():
+        with (stage / name).open('xb') as out:
+            for digest in parts:
+                if not re.fullmatch('[a-f0-9]{64}', digest):
+                    raise ValueError('Invalid Docker layer ID')
+                needed.add(digest)
+                part = stage / 'parts' / digest
+                src = part if part.exists() else cache / digest
+                check = hashlib.sha256()
+                if not src.is_file():
+                    raise RuntimeError('Missing cached image data. Retry make deploy FULL=1')
+                with src.open('rb') as stream:
+                    while chunk := stream.read(1024 * 1024):
+                        check.update(chunk)
+                        out.write(chunk)
+                if check.hexdigest() != digest:
+                    if src != part:
+                        src.unlink()
+                    raise RuntimeError('Image data mismatch. Retry make deploy FULL=1')
+    # Cache only one bundle. Rollback uses Docker images, never this cache.
+    for digest in needed:
+        incoming = stage / 'parts' / digest
+        if incoming.exists():
+            incoming.replace(cache / digest)
+    for digest in set(cached_parts()) - needed:
+        (cache / digest).unlink()
+    shutil.rmtree(stage / 'parts')
+    index.unlink()
+
+
 def install(commit, upload, gateway):
     if not re.fullmatch('[0-9a-f]{40,64}', commit) or not re.fullmatch(r'\.station-[0-9a-f]{32}\.tar\.gz', upload):
         raise ValueError('Invalid release')
@@ -174,6 +221,8 @@ def install(commit, upload, gateway):
                 if gateway == 'external':
                     platform()
                     gateway_configs(stage, settings)
+                    print('VPS · Restore and verify Docker images', flush=True)
+                    restore_images(stage)
                     image = stage / 'web.tar'
                     sp.run(['docker', 'load', '-i', str(image)], check=True)
                     image.unlink()
@@ -203,6 +252,7 @@ def activate(release, build):
     previous = CURRENT.resolve(strict=True) if CURRENT.exists() else None
     compose(release, 'config', '--quiet')
     if build:
+        print('VPS · Build Docker images', flush=True)
         compose(release, 'build')
     if previous:
         idle(url, settings.get('STUDIO_KEY', ''))
@@ -220,6 +270,7 @@ def activate(release, build):
             print('Pending:', release.name, 'Install configs from ~/podcaster/pending/gateway/')
             print('After gateway reload run make activate. Do not start a broadcast yet.')
             return
+        print('VPS · Check HTTPS', flush=True)
         wait_ready(url, rtc)
     except Exception:
         if previous:
@@ -251,7 +302,7 @@ def run(action, *args):
     if action == 'profile':
         profile = {'gateway': gateway}
         if gateway == 'external':
-            profile.update(platform=platform(), site=settings.get('STATION_SITE', 'default'),
+            profile.update(platform=platform(), cached=cached_parts(), site=settings.get('STATION_SITE', 'default'),
                            server_render=server_render(settings))
         print(json.dumps(profile))
     elif action == 'activate':

@@ -7,7 +7,7 @@ help:
 	@echo "make status | logs | restart | down"
 	@echo "make radio | radio-run [RADIO_PORT=8091]"
 	@echo "make build | check | test | race | test-e2e | proto | bevy-bench"
-	@echo "make provision [GATEWAY=external] | deploy [VERSION=...] | activate | rollback | worker [GPU=1]"
+	@echo "make provision [GATEWAY=external] | deploy [VERSION=...] [FULL=1] | activate | rollback | worker [GPU=1]"
 	@echo "make up PASSKEYS=1 | make owner | recover-owner | notifications [ENV=prod DEPLOY_HOST=user@host]"
 owner recover-owner notifications:
 	@python3 scripts/$(if $(filter prod,$(ENV)),deploy,station).py $@

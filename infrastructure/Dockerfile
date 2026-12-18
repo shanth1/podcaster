@@ -1,4 +1,4 @@
-FROM node:24.13.0-bookworm-slim AS client
+FROM --platform=$BUILDPLATFORM node:24.13.0-bookworm-slim AS client
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/yarn.lock frontend/.yarnrc.yml ./
 RUN corepack enable && yarn install --immutable
@@ -7,7 +7,7 @@ COPY backend/internal/station/web/feed.js /src/backend/internal/station/web/feed
 ARG STATION_SITE=default
 RUN yarn build
 
-FROM golang:1.25.5-bookworm AS modules
+FROM --platform=$BUILDPLATFORM golang:1.25.5-bookworm AS modules
 WORKDIR /src
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
@@ -15,12 +15,16 @@ RUN go mod download
 FROM modules AS api
 COPY backend/ ./
 RUN mkdir -p /state/studio && chmod 700 /state/studio
-RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -o /out/station ./cmd/server
+ARG TARGETOS TARGETARCH
+RUN --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -mod=readonly -trimpath -o /out/station ./cmd/server
 
-FROM modules AS renderer-build
+FROM golang:1.25.5-bookworm AS renderer-build
+WORKDIR /src
+COPY backend/go.mod backend/go.sum ./
+RUN go mod download
 RUN apt-get update && apt-get install -y --no-install-recommends libvpx-dev libopus-dev
 COPY backend/ ./
-RUN go build -mod=readonly -trimpath -o /out/render ./cmd/renderer
+RUN --mount=type=cache,target=/root/.cache/go-build go build -mod=readonly -trimpath -o /out/render ./cmd/renderer
 
 FROM debian:bookworm-slim AS renderer
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libvpx7 libopus0 ca-certificates && rm -rf /var/lib/apt/lists/*
