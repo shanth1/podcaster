@@ -66,6 +66,7 @@ export function Tile({
     const watchdog = window.setInterval(() => {
       if (
         !active ||
+        source.screen ||
         document.hidden ||
         source.cameraMuted ||
         !source.stream.getVideoTracks().length
@@ -91,10 +92,16 @@ export function Tile({
       player.removeEventListener('playing', playing);
       player.srcObject = null;
     };
-  }, [source.stream, source.cameraMuted]);
-  const name = participantName(source);
+  }, [source.stream, source.cameraMuted, source.screen]);
+  const name =
+    (source.screen ? t('Экран · ', 'Screen · ') : '') + participantName(source);
   return (
-    <div className="tile" data-person={source.id} data-quality={source.quality}>
+    <div
+      className="tile"
+      data-person={source.id}
+      data-screen={source.screen}
+      data-quality={source.quality}
+    >
       <video
         ref={video}
         autoPlay
@@ -119,7 +126,7 @@ export function Tile({
           {name}
           {local ? t(' · Вы', ' · You') : ''}
         </b>
-        {source.micMuted && (
+        {!source.screen && source.micMuted && (
           <small
             role="img"
             aria-label={t('Микрофон выключен', 'Microphone off')}

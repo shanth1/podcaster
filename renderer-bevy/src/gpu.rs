@@ -9,7 +9,7 @@ pub struct Gpu {
     queue: Queue,
     pipeline: ComputePipeline,
     group: BindGroup,
-    inputs: [Buffer; 2],
+    inputs: Buffer,
     params: Buffer,
     output: Buffer,
     readback: Buffer,
@@ -52,11 +52,10 @@ impl Gpu {
             size_of::<Layout>(),
             BufferUsages::UNIFORM | BufferUsages::COPY_DST,
         );
-        let inputs =
-            std::array::from_fn(|_| buf(MAX_INPUT, BufferUsages::STORAGE | BufferUsages::COPY_DST));
+        let inputs = buf(MAX_INPUT, BufferUsages::STORAGE | BufferUsages::COPY_DST);
         let output = buf(SIZE, BufferUsages::STORAGE | BufferUsages::COPY_SRC);
         let readback = buf(SIZE, BufferUsages::MAP_READ | BufferUsages::COPY_DST);
-        let entries: Vec<_> = [&params, &inputs[0], &inputs[1], &output]
+        let entries: Vec<_> = [&params, &inputs, &output]
             .into_iter()
             .enumerate()
             .map(|(i, b)| BindGroupEntry {
@@ -80,13 +79,11 @@ impl Gpu {
             readback,
         })
     }
-    pub fn draw(&self, layout: &Layout, sources: &[Vec<u8>; 2], out: &mut Vec<u8>) -> Result<()> {
+    pub fn draw(&self, layout: &Layout, sources: &[u8], out: &mut Vec<u8>) -> Result<()> {
         self.queue
             .write_buffer(&self.params, 0, bytemuck::bytes_of(layout));
-        for (src, buffer) in sources.iter().zip(&self.inputs) {
-            if !src.is_empty() {
-                self.queue.write_buffer(buffer, 0, src);
-            }
+        if !sources.is_empty() {
+            self.queue.write_buffer(&self.inputs, 0, sources);
         }
         let mut encoder = self
             .device

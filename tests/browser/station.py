@@ -22,6 +22,13 @@ def button(tab, label):
     return tab.get_by_role("button", name=label, exact=True)
 
 
+def scene(host, name):
+    host.locator('.scene-open').click()
+    host.locator(f'[data-scene="{name}"]').click()
+    button(host, 'Применить').click()
+    expect(host.locator('.scene-open')).to_have_attribute('data-current-scene', name)
+
+
 def end_broadcast(host):
     host.once("dialog", lambda dialog: dialog.accept())
     button(host, "Завершить эфир").click()
@@ -374,11 +381,19 @@ def exercise(browser):
         expect(viewer.locator("video")).to_have_count(0)
         playing(guest, 2)
         print("Encoder failure isolated from call", flush=True)
-    host.locator('.mixer select').select_option('cube')
-    expect(host.locator('.mixer select')).to_have_value('cube')
+    scene(host, 'cube')
+    host.locator('.render-settings summary').click()
+    mode = host.locator('.render-settings select')
+    engine = os.getenv('STATION_TEST_ENGINE','auto')
+    if engine != 'auto':
+        mode.select_option(engine)
+        expect(mode).to_have_value(engine)
     button(host, "Подготовить предпросмотр").click()
     expect(host.locator("[data-phase]")).to_contain_text("Предпросмотр готов", timeout=26000)
     watch_video(host)
+    expect(mode).to_be_disabled()
+    if engine != 'auto':
+        host.wait_for_function("async mode => (await (await fetch('/api/desk')).json()).mix.actual===mode",arg=engine)
     expect(viewer.locator("video")).to_have_count(0)
     button(host, "Начать эфир").click()
     expect(host.locator("[data-phase]")).to_contain_text("В эфире", timeout=26000)
@@ -433,8 +448,7 @@ def exercise(browser):
     expect(guest_level).to_have_value("0")
     expect(host.locator('[data-mix]')).to_have_attribute('data-mix','applied')
     assert_hls_audio(viewer, "muted")
-    host.locator('.mixer select').select_option('grid')
-    expect(host.locator('.mixer select')).to_have_value('grid')
+    scene(host, 'grid')
     for _ in range(3):
         viewer.reload(timeout=7000)
     watch_video(viewer)
@@ -445,6 +459,18 @@ def exercise(browser):
     second.add_init_script('''
         const capture=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
         window.tracks=[];
+        navigator.mediaDevices.getDisplayMedia=async opts=>{
+            if(opts.audio)throw Error('unexpected screen audio');
+            const canvas=document.createElement('canvas');
+            canvas.width=640;canvas.height=360;
+            const ctx=canvas.getContext('2d');
+            setInterval(()=>{ctx.fillStyle='#00deed';ctx.fillRect(0,0,640,360);
+              ctx.fillStyle='black';ctx.fillRect(Date.now()%600,0,15,20)},80);
+            const stream=canvas.captureStream(12);
+            window.screenTrack=stream.getVideoTracks()[0];
+            tracks.push(screenTrack);
+            return stream;
+        };
         window.captures=0;
         navigator.mediaDevices.getUserMedia=async opts=>{
             window.captures++;
@@ -487,6 +513,7 @@ def exercise(browser):
     for page in [host, guest, second]:
         received(page, 2)
     expect(host.get_by_role('slider')).to_have_count(3)
+    expect(host.locator('.scene-open')).to_have_attribute('data-sources','3')
     expect(host.locator('[data-mix]')).to_have_attribute('data-mix','applied')
     expect(host.locator('[data-membership]')).to_have_count(2)
     button(host, 'Пригласить гостя').click()
@@ -498,6 +525,49 @@ def exercise(browser):
         playing(tab, 3)
         fresh_frames(tab)
     print('Independent invitations from two tabs and revocation without disconnects OK', flush=True)
+    host.locator('.scene-open').click()
+    button(second,'Показать экран').click()
+    expect(button(second,'Остановить показ')).to_be_visible()
+    expect(host.locator('dialog [role=alert]')).to_be_visible()
+    expect(button(host,'Применить')).to_have_count(0)
+    button(host,'Обновить').click()
+    expect(host.locator('.source-row')).to_have_count(4)
+    button(host,'Отмена').click()
+    playing(host,4)
+    expect(host.get_by_role('slider')).to_have_count(3)
+    button(second,'Остановить показ').click()
+    second.wait_for_function("screenTrack.readyState==='ended'")
+    playing(host,3)
+    button(second,'Показать экран').click()
+    playing(host,4)
+    second.evaluate("screenTrack.stop();screenTrack.dispatchEvent(new Event('ended'))")
+    playing(host,3)
+    host.wait_for_function("async () => (await (await fetch('/api/desk')).json()).mix.sources.length===3")
+    button(second,'Показать экран').click()
+    playing(guest,4)
+    host.wait_for_function("async () => (await (await fetch('/api/desk')).json()).mix.sources.length===4")
+    host.wait_for_function("""async () => {
+        const {mix} = await (await fetch('/api/desk')).json();
+        return mix.sources.length===4 && mix.revision===mix.applied;
+    }""")
+    expect(host.locator('.scene-open')).to_have_attribute('data-sources','4')
+    host.locator('.scene-open').click()
+    expect(host.locator('.source-row')).to_have_count(4)
+    host.locator('[data-scene=stage]').click()
+    host.get_by_role('button',name='На первое место · Экран').click()
+    expect(host.locator('.source-row').first).to_have_attribute('data-kind','screen')
+    host.screenshot(path=out/'scene-picker.png')
+    button(host,'Применить').click()
+    expect(host.locator('.scene-open')).to_have_attribute('data-current-scene','stage')
+    viewer.bring_to_front()
+    viewer.wait_for_function("""() => {
+      const v=document.querySelector('[data-program]');
+      const ctx=document.createElement('canvas').getContext('2d');
+      ctx.drawImage(v,0,0,160,90);
+      const [r,g,b]=ctx.getImageData(58,45,1,1).data;
+      return r<30 && g>185 && b>195;
+    }""",timeout=20000)
+    print('Shared screen in main HLS panel, camera and microphone preserved',flush=True)
     run = current_run(viewer)
     assert initial_ticket_status(second) == 200
     host.once('dialog',lambda d:d.accept())
@@ -505,6 +575,7 @@ def exercise(browser):
     expect(second.get_by_text('Ведущий отключил вас от звонка.')).to_be_visible()
     second.wait_for_function("tracks.length>=2 && tracks.every(t=>t.readyState==='ended')")
     assert initial_ticket_status(second) == 403
+    host.wait_for_function("async () => (await (await fetch('/api/desk')).json()).mix.sources.length===2")
     playing(host,2)
     playing(guest,2)
     expect(host.locator('[data-phase]')).to_have_attribute('data-phase','live')
@@ -585,6 +656,22 @@ def exercise(browser):
         end_broadcast(host)
         expect(viewer.locator("[data-phase]")).to_contain_text("Завершён")
         print(f"Broadcast {cycle + 1} OK", flush=True)
+    host.evaluate("""() => {
+        navigator.mediaDevices.getDisplayMedia = () => new Promise(resolve => {
+          window.completeCapture = () => {
+            const stream = document.createElement('canvas').captureStream(10);
+            window.lateTrack = stream.getVideoTracks()[0];
+            resolve(stream);
+          };
+        });
+    }""")
+    button(host,'Показать экран').click()
+    host.wait_for_function('!!window.completeCapture')
+    button(host,'Выйти из звонка').click()
+    host.evaluate('completeCapture()')
+    host.wait_for_function("lateTrack.readyState==='ended'")
+    host.wait_for_function("async () => (await (await fetch('/api/desk')).json()).mix.sources.every(s=>s.owner!=='host')")
+    print('Local leave cancelled a pending screen capture', flush=True)
     host.once("dialog", lambda dialog: dialog.accept())
     button(host, "Завершить звонок для всех").click()
     expect(guest.locator('video')).to_have_count(0)

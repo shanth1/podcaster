@@ -14,9 +14,14 @@ import (
 	"time"
 
 	lksdk "github.com/livekit/server-sdk-go/v2"
-	"github.com/shanth1/podcaster/station/internal/scenes"
 	"github.com/shanth1/podcaster/station/internal/wire"
 )
+
+type renderState struct {
+	revision uint64
+	fallback bool
+	engine   string
+}
 
 type Sink func(ctx context.Context, out *wire.Output) error
 
@@ -65,10 +70,9 @@ func Run(parent context.Context, job *atomic.Pointer[wire.Job], report Sink) err
 	reader.Close()
 	defer func() { cancel(); cmd.Wait() }()
 	reply := make(chan error, 1)
-	var applied atomic.Uint64
-	var fallback atomic.Bool
+	var applied atomic.Pointer[renderState]
 	go func() {
-		err := publish(ctx, dir, initial, &applied, &fallback, report)
+		err := publish(ctx, dir, initial, &applied, report)
 		reply <- err
 		cancel()
 	}()
@@ -99,7 +103,12 @@ func Run(parent context.Context, job *atomic.Pointer[wire.Job], report Sink) err
 	}
 	images, sounds := pipe(videoIn, 6), pipe(writer, 6)
 	defer func() { cancel(); writers.Wait() }()
-	composite := newCompositor(ctx, os.Getenv("BEVY_RENDERER"))
+	path := os.Getenv("BEVY_RENDERER")
+	if initial.Engine == "cpu" || initial.Engine == "server" {
+		path = ""
+	}
+	composite := newCompositor(ctx, path)
+	composite.gpuOnly = initial.Engine == "gpu"
 	defer composite.close()
 	start := time.Now()
 	last := start
@@ -113,13 +122,10 @@ func Run(parent context.Context, job *atomic.Pointer[wire.Job], report Sink) err
 			time.Sleep(delay)
 		}
 		params := job.Load()
-		layout, ok := scenes.Find(params.Scene)
-		if !ok {
-			layout, _ = scenes.Find("grid")
-		}
 		frameData := make([]byte, width*height*3/2)
 		sound := make([]byte, samples*2)
-		sources, active := in.snapshot(sound, params.Levels)
+		sources, active := in.snapshot(sound, params)
+		layout, ok := layoutFor(params, sources)
 		if active {
 			last = time.Now()
 			everActive = true
@@ -128,6 +134,12 @@ func Run(parent context.Context, job *atomic.Pointer[wire.Job], report Sink) err
 		}
 		if !composite.draw(frameData, layout, sources, n) {
 			ok = false
+		}
+		engine := "cpu"
+		if composite.process != nil {
+			engine = "gpu"
+		} else if initial.Engine == "gpu" {
+			return errors.New("gpu_failed")
 		}
 		select {
 		case sounds <- sound:
@@ -139,16 +151,16 @@ func Run(parent context.Context, job *atomic.Pointer[wire.Job], report Sink) err
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-		fallback.Store(!ok)
-		applied.Store(params.Revision)
+		applied.Store(&renderState{params.Revision, !ok, engine})
 	}
 	return ctx.Err()
 }
 
-func publish(ctx context.Context, dir string, job *wire.Job, applied *atomic.Uint64, fallback *atomic.Bool, report Sink) error {
+func publish(ctx context.Context, dir string, job *wire.Job, applied *atomic.Pointer[renderState], report Sink) error {
 	tick := time.NewTicker(80 * time.Millisecond)
 	defer tick.Stop()
-	var next, ack uint64
+	var next uint64
+	var ack renderState
 	for {
 		select {
 		case <-ctx.Done():
@@ -159,15 +171,15 @@ func publish(ctx context.Context, dir string, job *wire.Job, applied *atomic.Uin
 			if err != nil && !os.IsNotExist(err) {
 				return err
 			}
-			rev := applied.Load()
-			if rev == ack && data == nil {
+			state := applied.Load()
+			if state == nil || *state == ack && data == nil {
 				continue
 			}
-			out := &wire.Output{Id: job.Id, Lease: job.Lease, Sequence: next, Segment: data, Applied: rev, Fallback: fallback.Load()}
+			out := &wire.Output{Id: job.Id, Lease: job.Lease, Sequence: next, Segment: data, Applied: state.revision, Fallback: state.fallback, Engine: state.engine}
 			if err = report(ctx, out); err != nil {
 				return err
 			}
-			ack = rev
+			ack = *state
 			if data != nil {
 				next++
 			}

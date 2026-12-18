@@ -23,6 +23,7 @@ export type ConnectionPhase =
 export type Source = {
   id: string;
   role: ParticipantRole;
+  screen?: boolean;
   stream: MediaStream;
   local?: boolean;
   micMuted: boolean;
@@ -97,7 +98,33 @@ export class Session {
     for (const peer of this.room.remoteParticipants.values()) {
       const role = participantRole(peer.identity);
       if (!role) continue;
-      const publications = [...peer.trackPublications.values()];
+      const all = [...peer.trackPublications.values()];
+      const desktop = all.find(
+        (pub) =>
+          pub.source === Track.Source.ScreenShare && pub.track && !pub.isMuted
+      );
+      if (desktop?.track) {
+        const id = peer.identity + '/screen';
+        const track = desktop.track.mediaStreamTrack;
+        const prior = this.sources.find((source) => source.id === id);
+        sources.push({
+          id,
+          role,
+          screen: true,
+          stream:
+            prior?.stream.getVideoTracks()[0] === track
+              ? prior.stream
+              : new MediaStream([track]),
+          micMuted: true,
+          cameraMuted: false,
+          quality: peer.connectionQuality || 'unknown',
+        });
+      }
+      const publications = all.filter(
+        (pub) =>
+          pub.source === Track.Source.Camera ||
+          pub.source === Track.Source.Microphone
+      );
       const tracks = publications.flatMap((publication) =>
         publication.track ? [publication.track.mediaStreamTrack] : []
       );
@@ -154,6 +181,14 @@ export class Session {
     if (this.closed) return;
     this.events.connection('connected');
     this.refresh();
+  }
+  async shareScreen(track: MediaStreamTrack) {
+    await this.room.localParticipant.publishTrack(track, {
+      source: Track.Source.ScreenShare,
+      videoCodec: 'vp8',
+      simulcast: false,
+      screenShareEncoding: { maxBitrate: 2500000, maxFramerate: 15 },
+    });
   }
   publish(track: MediaStreamTrack) {
     return this.room.localParticipant.publishTrack(track, {

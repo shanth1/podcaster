@@ -86,5 +86,5 @@ fi
 python3 tests/browser/station.py
 if [ -n "${worker:-}" ] && [ -n "${BEVY_RENDERER:-}" ]; then
   grep 'Bevy renderer' "$dir/worker.log"
-  if grep 'using CPU grid' "$dir/worker.log"; then exit 1; fi
+  if grep -E 'Bevy (unavailable|stopped)' "$dir/worker.log"; then exit 1; fi
 fi

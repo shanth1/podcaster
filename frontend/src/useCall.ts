@@ -27,6 +27,8 @@ export function useCall(
   });
   const [lifecycle, dispatch] = useReducer(reduceLifecycle, initialLifecycle);
   const [local, setLocal] = useState<MediaStream | null>(null);
+  const [screen, setScreen] = useState<MediaStream | null>(null);
+  const display = useRef<MediaStream | null>(null);
   const [stage, setStage] = useState(emptyStage);
   const mic = !!local?.getAudioTracks()[0]?.enabled;
   const camera = !!local?.getVideoTracks()[0]?.enabled;
@@ -51,6 +53,18 @@ export function useCall(
       local: true,
       micMuted: !mic,
       cameraMuted: !camera,
+      quality: 'unknown',
+    });
+
+  if (screen)
+    sources.splice(1, 0, {
+      id: identity + '/screen',
+      screen: true,
+      role: host ? 'host' : 'guest',
+      local: true,
+      stream: screen,
+      micMuted: true,
+      cameraMuted: false,
       quality: 'unknown',
     });
 
@@ -82,6 +96,9 @@ export function useCall(
     pendingTracks.current.clear();
     setBusy(false);
     sourceJoined.current = false;
+    release(display.current);
+    display.current = null;
+    setScreen(null);
     session.current?.close();
     session.current = null;
     setStage(emptyStage);
@@ -252,7 +269,7 @@ export function useCall(
         const left = stream
           .getTracks()
           .filter((item) => item.readyState === 'live');
-        if (left.length) attach(new MediaStream(left));
+        if (left.length || display.current) attach(new MediaStream(left));
         else leave();
         error(
           inputName(track.kind as Input) +
@@ -390,9 +407,72 @@ export function useCall(
     await session.current?.unpublish(old);
     old.stop();
     if (devices.current === local) {
-      if (local.getAudioTracks().length)
+      if (local.getAudioTracks().length || display.current)
         attach(new MediaStream(local.getAudioTracks()));
       else leave();
+    }
+  }
+
+  async function stopScreen(stream: MediaStream) {
+    if (display.current !== stream) return;
+    display.current = null;
+    setScreen(null);
+    const track = stream.getVideoTracks()[0];
+    track.onended = null;
+    release(stream);
+    await session.current?.unpublish(track);
+  }
+
+  async function toggleScreen() {
+    if (display.current) return stopScreen(display.current);
+    const current = session.current;
+    if (!current || lifecycle.phase !== 'connected' || !sourceOwned.current)
+      return;
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: {
+          width: { max: 1920 },
+          height: { max: 1080 },
+          frameRate: { max: 15 },
+        },
+        audio: false,
+      });
+    } catch {
+      throw new Error(
+        t(
+          'Экран не выбран. Повторите и разрешите показ окна или вкладки.',
+          'No screen selected. Try again and allow sharing a window or tab.'
+        )
+      );
+    }
+    const track = stream.getVideoTracks()[0];
+    if (current !== session.current || !track || track.readyState !== 'live') {
+      release(stream);
+      return;
+    }
+    display.current = stream;
+    track.onended = () => void stopScreen(stream).catch(() => {});
+    try {
+      await current.shareScreen(track);
+      if (
+        current !== session.current ||
+        display.current !== stream ||
+        track.readyState !== 'live'
+      ) {
+        release(stream);
+        await current.unpublish(track);
+        return;
+      }
+      setScreen(stream);
+    } catch {
+      await stopScreen(stream).catch(() => {});
+      throw new Error(
+        t(
+          'Не удалось передать экран. Попробуйте ещё раз.',
+          'Could not share the screen. Try again.'
+        )
+      );
     }
   }
 
@@ -419,6 +499,9 @@ export function useCall(
     leave,
     mic,
     camera,
+    canShare: typeof navigator.mediaDevices?.getDisplayMedia === 'function',
+    sharingScreen: !!screen,
+    toggleScreen: () => runDevice(toggleScreen),
     toggleMic: () => runDevice(toggleMic),
     toggleCamera: () => runDevice(toggleCamera),
     busy,

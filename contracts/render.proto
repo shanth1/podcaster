@@ -6,7 +6,16 @@ service Render {
   rpc Poll(Worker) returns (Job);
   rpc Report(Output) returns (Ack);
 }
-message Worker { string id = 1; }
+message Worker {
+  string id = 1;
+  uint32 protocol = 2;
+  bool gpu = 3;
+  bool server = 4;
+}
+message VideoSource {
+  string owner = 1;
+  string kind = 2;
+}
 message ParticipantLevel {
   string identity = 1;
   int32 gain = 2;
@@ -22,6 +31,9 @@ message Job {
   uint64 revision = 8;
   bool allow_empty = 9;
   repeated ParticipantLevel levels = 10;
+  repeated VideoSource sources = 11;
+  string engine = 12;
+  string effect = 13;
 }
 message Output {
   string id = 1;
@@ -31,5 +43,6 @@ message Output {
   bytes segment = 5;
   string failure = 6;
   bool fallback = 7;
+  string engine = 8;
 }
 message Ack {}

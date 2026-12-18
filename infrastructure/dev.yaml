@@ -34,5 +34,6 @@ services:
       target: renderer
     environment:
       WORKER_KEY: ${WORKER_KEY}
+      SERVER_WORKER: "1"
       WORKER_URL: http://web:18091
     depends_on: [web]

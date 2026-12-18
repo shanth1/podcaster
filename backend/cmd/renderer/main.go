@@ -65,7 +65,9 @@ func main() {
 }
 
 func serve(ctx context.Context, client wire.RenderClient) error {
-	worker := &wire.Worker{Id: rand.Text()}
+	_, gpuErr := exec.LookPath(os.Getenv("BEVY_RENDERER"))
+	worker := &wire.Worker{Id: rand.Text(), Protocol: 2, Gpu: gpuErr == nil, Server: os.Getenv("SERVER_WORKER") == "1"}
+	signalURL := os.Getenv("WORKER_SIGNAL_URL")
 	var current atomic.Pointer[wire.Job]
 	var cancel context.CancelFunc
 	var done <-chan error
@@ -130,8 +132,11 @@ func serve(ctx context.Context, client wire.RenderClient) error {
 			if job.Id == "" {
 				continue
 			}
+			if worker.Server && signalURL != "" {
+				job.Url = signalURL
+			}
 			if loggedLease != job.Lease || loggedRevision != job.Revision {
-				log.Printf("renderer %s mix revision=%d participants=%d scene=%s", job.Id, job.Revision, len(job.Levels), job.Scene)
+				log.Printf("renderer %s mix revision=%d participants=%d sources=%d scene=%s engine=%s", job.Id, job.Revision, len(job.Levels), len(job.Sources), job.Scene, job.Engine)
 				loggedLease, loggedRevision = job.Lease, job.Revision
 			}
 			if done != nil {
@@ -155,6 +160,8 @@ func failureCode(err error) string {
 	}
 	message := err.Error()
 	switch {
+	case message == "gpu_failed":
+		return message
 	case strings.Contains(message, "host media missing"):
 		return "host_media_missing"
 	case strings.Contains(message, "join studio"):

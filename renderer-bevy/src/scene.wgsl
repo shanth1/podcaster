@@ -1,14 +1,13 @@
 struct Panel { rect: vec4u, opts: vec4u }
 struct Layout {
     info: vec4u,
-    dimensions: vec4u,
-    panels: array<Panel, 8>,
+    dimensions: array<vec4u, 18>,
+    panels: array<Panel, 18>,
     basis: array<vec4f, 3>,
 }
 @group(0) @binding(0) var<uniform> scene: Layout;
-@group(0) @binding(1) var<storage, read> host: array<u32>;
-@group(0) @binding(2) var<storage, read> guest: array<u32>;
-@group(0) @binding(3) var<storage, read_write> result: array<u32>;
+@group(0) @binding(1) var<storage, read> inputs: array<u32>;
+@group(0) @binding(2) var<storage, read_write> result: array<u32>;
 
 // A negative depth means the ray missed the cube.
 fn cube(offset: vec2f, focal: f32) -> vec3f {
@@ -28,6 +27,9 @@ fn cube(offset: vec2f, focal: f32) -> vec3f {
 
 fn pixel(index: u32) -> u32 {
     let plane = u32(index >= 921600u) + u32(index >= 1152000u);
+    if plane > 0u && scene.info.w != 0u {
+        return select(128u, vec3u(0,106,148)[plane], scene.info.w == 2u);
+    }
     let scale = select(2u, 1u, plane == 0u);
     let stride = 1280u / scale;
     let local = select(index, (index - 921600u) % 230400u, plane > 0u);
@@ -38,8 +40,8 @@ fn pixel(index: u32) -> u32 {
         let xy = pos - vec2f(panel.rect.xy);
         if any(xy < vec2f(0.)) || any(xy >= size) { continue; }
         let start = xy - size * 0.5;
-        let first = panel.opts.x == 0u;
-        let dim = select(scene.dimensions.zw, scene.dimensions.xy, first);
+        let source = scene.dimensions[panel.opts.x];
+        let dim = source.xy;
         let src = vec2f(dim);
         var p = start * min(src.x / size.x, src.y / size.y);
         if panel.opts.y == 1u {
@@ -52,9 +54,8 @@ fn pixel(index: u32) -> u32 {
         let uv = vec2u(clamp(p + src * 0.5, vec2f(0.), src - 1.)) / scale;
         let area = dim.x * dim.y;
         let base = select(0u, area + (plane - 1u) * (area / 4u), plane > 0u);
-        let addr = base + uv.y * (dim.x / scale) + uv.x;
-        var word: u32;
-        if first { word = host[addr / 4u]; } else { word = guest[addr / 4u]; }
+        let addr = source.z + base + uv.y * (dim.x / scale) + uv.x;
+        let word = inputs[addr / 4u];
         return (word >> ((addr % 4u) * 8u)) & 255u;
     }
     return vec3u(25, 134, 124)[plane];

@@ -32,7 +32,11 @@ export function mergeDesk(current: Desk | undefined, incoming: Desk): Desk {
       previous.applied > next.applied)
       ? previous
       : next;
-  const desk = { ...incoming, mix };
+  const desk = {
+    ...incoming,
+    mix,
+    layouts: mix === previous ? current.layouts : incoming.layouts,
+  };
   return current.sharing && incoming.sharing
     ? mergeSharing({ ...desk, sharing: current.sharing }, incoming.sharing)
     : desk;

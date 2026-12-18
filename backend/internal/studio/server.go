@@ -469,6 +469,7 @@ func (s *Server) closeCall(w http.ResponseWriter, r *http.Request) {
 		s.bus.RemoveParticipant(guest.Identity)
 	}
 	s.mu.Lock()
+	s.bus.SyncSources(nil)
 	s.sourceLease = make(map[string]hostSource)
 	s.mu.Unlock()
 	s.changes.Unlock()

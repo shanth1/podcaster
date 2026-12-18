@@ -25,9 +25,10 @@ def review(browser, width, height):
     config = dict(room=site["room"], access=True, authorized=False,
                   scenes=[dict(id="grid", name="Дуэт", en="Grid"),
                           dict(id="cube", name="Орбита", en="Orbit")])
-    mix = dict(scene="grid", revision=1, applied=1, levels={"host":100,"guest-test":95})
+    mix = dict(scene="grid", engine="auto", effect="", actual="", sources=[dict(owner="host",kind="camera"),dict(owner="guest-test",kind="screen")], revision=1, applied=1, levels={"host":100,"guest-test":95})
     sharing = dict(call=dict(id='1',revision=1,invitations=[],guests=[],capacity=8), viewers=dict(mode='code',revision=1,sessions=0))
     desk = dict(mix=mix, viewers=0, record="", call="1", renderer="healthy", sharing=sharing)
+    desk['layouts'] = {name:[dict(Source=i,X=i*640,Y=0,Width=640,Height=720,Cube=name=='cube' and i==0) for i in range(2)] for name in ['grid','cube']}
     offline = False
     stale = None
     offer = dict(id='test',code="test-code", pin="12345678", expires="2099-01-01T00:00:00Z")
@@ -182,6 +183,16 @@ def review(browser, width, height):
     guest = page.get_by_role("slider", name="Усиление в программе · Гость")
     expect(guest).to_be_enabled()
     capture("studio")
+    page.locator('.scene-open').click()
+    expect(page.get_by_role('dialog')).to_be_visible()
+    page.locator('[data-scene=cube]').click()
+    page.get_by_role('button', name='На первое место · Экран').click()
+    expect(page.locator('.source-row').first).to_have_attribute('data-kind','screen')
+    capture("scene")
+    page.keyboard.press('Escape')
+    expect(page.get_by_role('dialog')).to_have_count(0)
+    assert mix['scene']=='grid' and mix['sources'][0]['owner']=='host'
+
     guest.press("ArrowRight")
     expect(guest).to_have_value("100")
     assert mix['levels']['guest-test'] == 100
@@ -216,13 +227,15 @@ def review(browser, width, height):
         stale = dict(desk, mix=mix.copy())
         other = context.new_page()
         other.goto(url + "/studio")
-        other.locator(".mixer select").select_option("cube")
-        expect(other.locator(".mixer select")).to_have_value("cube")
+        other.locator(".scene-open").click()
+        other.locator("[data-scene=cube]").click()
+        other.get_by_role("button", name="Применить",exact=True).click()
+        expect(other.locator(".scene-open")).to_have_attribute("data-current-scene","cube")
         assert other.evaluate("window.captures === 0")
         guest.press("ArrowRight")
         expect(page.get_by_role("alert")).to_contain_text("Настройки изменились")
         stale = None
-        expect(page.locator(".mixer select")).to_have_value("cube")
+        expect(page.locator(".scene-open")).to_have_attribute("data-current-scene","cube")
         expect(guest).to_have_value("0")
         stale = json.loads(json.dumps(desk))
         button('Доступ зрителей · По коду').click()
@@ -247,6 +260,10 @@ def review(browser, width, height):
     button("EN").click()
     page.locator("nav button").nth(1).click()
     capture("studio-en")
+    page.locator('.scene-open').click()
+    expect(page.get_by_role('heading', name='Scenes')).to_be_visible()
+    capture("scene-en")
+    button("Cancel").click()
     page.locator("header a").click()
     expect(page.locator(".sl-module[aria-pressed=true]")).to_contain_text("Mix 1/2")
     expect(page.locator(".sl")).to_have_attribute("data-theme", "dark" if width == 320 else "light")

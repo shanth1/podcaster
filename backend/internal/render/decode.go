@@ -21,7 +21,7 @@ static vpx_image_t *decode(vpx_codec_ctx_t *state, unsigned char *data, int size
 }
 static void copyPixels(vpx_image_t *image, unsigned char *dest){
  for(int plane=0;plane<3;plane++){
-  int w=image->d_w>>(plane!=0),h=image->d_h>>(plane!=0);
+  int w=(image->d_w&~1)>>(plane!=0),h=(image->d_h&~1)>>(plane!=0);
   for(int y=0;y<h;y++){memcpy(dest,image->planes[plane]+y*image->stride[plane],w);dest+=w;}
  }
 }
@@ -37,7 +37,7 @@ import (
 	"github.com/pion/webrtc/v4/pkg/media/samplebuilder"
 )
 
-func video(ctx context.Context, t *webrtc.TrackRemote, s *source) {
+func decodeVideo(ctx context.Context, t *webrtc.TrackRemote, s *source) {
 	state := C.openVP8()
 	if state == nil {
 		return
@@ -60,7 +60,7 @@ func video(ctx context.Context, t *webrtc.TrackRemote, s *source) {
 			if img == nil || img.fmt != C.VPX_IMG_FMT_I420 {
 				continue
 			}
-			w, h := int(img.d_w), int(img.d_h)
+			w, h := int(img.d_w)&^1, int(img.d_h)&^1
 			if w <= 0 || w > 3840 || h <= 0 || h > 2160 || (w|h)%2 != 0 {
 				continue
 			}

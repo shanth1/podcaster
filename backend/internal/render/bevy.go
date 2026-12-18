@@ -20,6 +20,7 @@ type compositor struct {
 	input    io.WriteCloser
 	output   io.ReadCloser
 	failed   bool
+	gpuOnly  bool
 }
 
 func newCompositor(parent context.Context, path string) *compositor {
@@ -46,7 +47,7 @@ func newCompositor(parent context.Context, path string) *compositor {
 			c.output.Close()
 		}
 		c.failed = true
-		log.Printf("Bevy unavailable, using CPU grid: %v", err)
+		log.Printf("Bevy unavailable: %v", err)
 		return c
 	}
 	c.process, c.cancel = cmd, cancel
@@ -62,17 +63,9 @@ func (c *compositor) close() {
 }
 
 func (c *compositor) draw(dst []byte, scene scenes.Scene, sources []*frame, n int) bool {
-	// The Bevy v1 protocol has exactly two inputs. Use the adaptive CPU grid
-	// rather than truncating larger calls or sending it a malformed frame.
-	if len(sources) > 2 {
-		paint(dst, scenes.DynamicGrid(len(sources)), sources, n)
-		return false
-	}
-	var pair [2]*frame
-	copy(pair[:], sources)
 	if c.process != nil {
 		timer := time.AfterFunc(1500*time.Millisecond, c.cancel)
-		err := c.exchange(dst, scene, pair, n)
+		err := c.exchange(dst, scene, sources, n)
 		timer.Stop()
 		if err == nil {
 			return true
@@ -84,18 +77,29 @@ func (c *compositor) draw(dst []byte, scene scenes.Scene, sources []*frame, n in
 		default:
 		}
 		c.failed = true
-		log.Printf("Bevy stopped, using CPU grid: %v", err)
+		log.Printf("Bevy stopped: %v", err)
 	}
-	if c.failed {
-		scene, _ = scenes.Find("grid")
+	if c.gpuOnly {
+		return false
 	}
-	paint(dst, scene, pair[:], n)
+	paint(dst, scene, sources, n)
 	return !c.failed
 }
 
-// v1: 72 little-endian u32s, then two tightly packed I420 frames. One I420 reply.
-func (c *compositor) exchange(dst []byte, scene scenes.Scene, sources [2]*frame, n int) error {
-	var header [288]byte
+// v2: info, 18 source descriptors and 18 panels. Rust packs the tightly
+// concatenated I420 frames into one word-aligned GPU storage buffer.
+func (c *compositor) exchange(dst []byte, scene scenes.Scene, sources []*frame, n int) error {
+	if len(sources) > scenes.MaxSources || len(scene.Panels) > scenes.MaxSources {
+		return errors.New("too many Bevy inputs")
+	}
+	// Do not transfer hidden cameras to the GPU in a close-up or duo.
+	var visible [scenes.MaxSources]*frame
+	for _, panel := range scene.Panels {
+		if panel.Source >= 0 && panel.Source < len(sources) {
+			visible[panel.Source] = sources[panel.Source]
+		}
+	}
+	var header [16 + scenes.MaxSources*(16+32)]byte
 	offset := 0
 	put := func(values ...int) {
 		for _, v := range values {
@@ -103,17 +107,24 @@ func (c *compositor) exchange(dst []byte, scene scenes.Scene, sources [2]*frame,
 			offset += 4
 		}
 	}
-	put(n, len(scene.Panels), 1, 0)
-	for _, s := range sources {
+	effect := map[string]int{"mono": 1, "sepia": 2}[scene.Effect]
+	put(n, len(scene.Panels), 2, effect)
+	total := 0
+	for _, s := range visible {
 		if s == nil {
-			put(0, 0)
+			put(0, 0, 0, 0)
 			continue
 		}
 		if s.w < 2 || s.h < 2 || s.w > 3840 || s.h > 2160 || (s.w|s.h)%2 != 0 || len(s.pixels) != s.w*s.h*3/2 {
 			return errors.New("unsupported Bevy frame")
 		}
-		put(s.w, s.h)
+		put(s.w, s.h, 0, 0)
+		total += (len(s.pixels) + 3) &^ 3
+		if total > 128<<20 {
+			return errors.New("Bevy input buffer exceeded")
+		}
 	}
+	offset = 16 + scenes.MaxSources*16
 	for _, p := range scene.Panels {
 		cube := 0
 		if p.Cube {
@@ -124,7 +135,7 @@ func (c *compositor) exchange(dst []byte, scene scenes.Scene, sources [2]*frame,
 	if _, err := c.input.Write(header[:]); err != nil {
 		return err
 	}
-	for _, s := range sources {
+	for _, s := range visible {
 		if s != nil {
 			if _, err := c.input.Write(s.pixels); err != nil {
 				return err

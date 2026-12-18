@@ -35,7 +35,21 @@ export type Ticket = {
   identity: string;
   expiresAt: string;
 };
+export type Panel = {
+  Source: number;
+  X: number;
+  Y: number;
+  Width: number;
+  Height: number;
+  Cube: boolean;
+};
+export type VideoSource = { owner: string; kind: 'camera' | 'screen' };
+export type Engine = 'auto' | 'server' | 'cpu' | 'gpu';
 export type Mix = {
+  sources: VideoSource[];
+  engine: Engine;
+  actual: Exclude<Engine, 'auto'> | '';
+  effect: '' | 'mono' | 'sepia';
   scene: string;
   levels: Record<string, number>;
   revision: number;
@@ -47,6 +61,8 @@ export type Desk = {
   viewers: number;
   record: string;
   call: string;
+  layouts?: Record<string, Panel[]>;
+  engines?: Record<Exclude<Engine, 'auto'>, boolean>;
   renderer?: 'unknown' | 'unavailable' | 'healthy';
   participants?: Participant[];
   callRevision?: number;

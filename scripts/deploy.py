@@ -26,7 +26,7 @@ def remote(host, *args, capture=False):
                   stdout=sp.PIPE if capture else None, check=True).stdout
 
 
-def package_external(commit, platform, site, archive):
+def package_external(commit, platform, site, archive, server_render=False):
     if platform not in ('linux/amd64', 'linux/arm64'):
         raise ValueError(f'Unsupported Docker platform: {platform}')
     files = ['infrastructure/' + name for name in
@@ -45,7 +45,15 @@ def package_external(commit, platform, site, archive):
                 '--build-arg', 'STATION_SITE=' + site, '-t', 'podcaster-web:' + commit,
                 '-f', 'infrastructure/Dockerfile', '--output', 'type=docker,dest=web.tar', '.'],
                cwd=temp, check=True)
-        sp.run(['tar', '-czf', '-', *files, 'web.tar'], cwd=temp, stdout=archive, check=True)
+        files.append('web.tar')
+        if server_render:
+            if 'signaliki-render:' not in (Path(temp) / 'infrastructure/external.yaml').read_text():
+                raise ValueError('This release lacks server rendering with the external gateway')
+            sp.run(['docker', 'buildx', 'build', '--platform', platform, '--target', 'renderer',
+                    '-t', 'podcaster-render:' + commit, '-f', 'infrastructure/Dockerfile',
+                    '--output', 'type=docker,dest=render.tar', '.'], cwd=temp, check=True)
+            files.append('render.tar')
+        sp.run(['tar', '-czf', '-', *files], cwd=temp, stdout=archive, check=True)
 
 
 def deploy(action):
@@ -73,7 +81,7 @@ def deploy(action):
         with tempfile.TemporaryFile() as archive:
             profile = json.loads(remote(host, 'profile', capture=True))
             if profile['gateway'] == 'external':
-                package_external(commit, profile['platform'], profile['site'], archive)
+                package_external(commit, profile['platform'], profile['site'], archive, profile.get('server_render', False))
             else:
                 sp.run(['git', 'archive', '--format=tar.gz', commit], stdout=archive, check=True)
             archive.seek(0)

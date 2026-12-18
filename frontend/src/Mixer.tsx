@@ -1,8 +1,10 @@
+import { engineLabel } from './engineLabel';
 import { useState } from 'react';
 import { names } from './roles';
 import type { Desk, Config, Mix } from './api';
 import { t } from './language';
-import { RangeControl, SelectControl } from './signaliki/controls';
+import { ScenePicker, RenderSettings } from './ScenePicker';
+import { RangeControl } from './signaliki/controls';
 
 function formatLevel(value: number) {
   if (value === 0) return t('0% · −∞ dB', '0% · −∞ dB');
@@ -79,18 +81,13 @@ export function Mixer({
   return (
     <div className="mixer stack">
       <div className="selector">
-        <SelectControl
-          label={t('Сцена', 'Scene')}
-          value={m.scene}
-          disabled={busy}
-          onChange={(e) => update({ ...m, scene: e.target.value })}
-        >
-          {config.scenes.map((s) => (
-            <option value={s.id} key={s.id}>
-              {t(s.name, s.en)}
-            </option>
-          ))}
-        </SelectControl>
+        <ScenePicker
+          config={config}
+          desk={desk}
+          busy={busy}
+          update={update}
+          live={live}
+        />
         <small
           className="sl-meta"
           aria-live="polite"
@@ -103,10 +100,22 @@ export function Mixer({
               : !applied
                 ? t('Применяем…', 'Applying…')
                 : m.fallback
-                  ? t('Резервная сетка', 'Grid fallback')
+                  ? t('Резерв · CPU', 'Fallback · CPU')
                   : t('Применено', 'Applied')}
+          {live &&
+            !offline &&
+            applied &&
+            m.actual &&
+            !m.fallback &&
+            ' · ' + engineLabel(m.actual)}
         </small>
       </div>
+      <RenderSettings
+        desk={desk}
+        busy={busy || live}
+        update={update}
+        live={live}
+      />
       <div className="channels">
         {Object.keys(m.levels)
           .sort((a, b) =>

@@ -107,6 +107,7 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go app.MonitorSources(ctx, bridge.Publishers)
 	handler := bridge.Signaling(app, api, app.AcceptSignal)
 	if *lanDir != "" {
 		if domain := os.Getenv("STATION_TLS_DOMAIN"); domain != "" {
@@ -125,7 +126,7 @@ func run() error {
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
 		cmd.Env = []string{
-			"BEVY_RENDERER=" + os.Getenv("BEVY_RENDERER"),
+			"SERVER_WORKER=1", "BEVY_RENDERER=" + os.Getenv("BEVY_RENDERER"),
 			"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "TMPDIR=" + os.TempDir(),
 			"WORKER_KEY=" + workerKey, "WORKER_URL=http://" + rpc.Addr().String(),
 		}

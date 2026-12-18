@@ -42,8 +42,10 @@ class ExternalDeployment(unittest.TestCase):
             if args[0] != 'docker':
                 return run(args, **kwargs)
             self.assertIn('linux/amd64', args)
-            self.assertEqual(args[args.index('--target') + 1], 'web')
-            (Path(kwargs['cwd']) / 'web.tar').write_bytes(b'image')
+            target = args[args.index('--target') + 1]
+            self.assertIn(target, ('web', 'renderer'))
+            filename = 'web.tar' if target == 'web' else 'render.tar'
+            (Path(kwargs['cwd']) / filename).write_bytes(b'image')
 
         with tempfile.TemporaryFile() as output, patch.object(deploy.sp, 'run', side_effect=build):
             deploy.package_external(tree, 'linux/amd64', 'default', output)
@@ -51,6 +53,12 @@ class ExternalDeployment(unittest.TestCase):
             with tarfile.open(fileobj=output) as archive:
                 self.assertIn('web.tar', archive.getnames())
                 self.assertFalse(any('private-source' in path for path in archive.getnames()))
+                self.assertNotIn('render.tar', archive.getnames())
+        with tempfile.TemporaryFile() as output, patch.object(deploy.sp, 'run', side_effect=build):
+            deploy.package_external(tree, 'linux/amd64', 'default', output, server_render=True)
+            output.seek(0)
+            with tarfile.open(fileobj=output) as archive:
+                self.assertIn('render.tar', archive.getnames())
         remote.gateway_configs(repo, remote.configuration())
         web = (repo / 'gateway/web.example.org.conf').read_text()
         rtc = (repo / 'gateway/rtc.example.org.conf').read_text()

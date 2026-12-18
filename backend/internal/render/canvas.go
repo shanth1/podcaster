@@ -2,8 +2,10 @@ package render
 
 import (
 	"math"
+	"slices"
 
 	"github.com/shanth1/podcaster/station/internal/scenes"
+	"github.com/shanth1/podcaster/station/internal/wire"
 )
 
 const width, height, fps = 1280, 720, 25
@@ -11,6 +13,34 @@ const width, height, fps = 1280, 720, 25
 type frame struct {
 	pixels []byte
 	w, h   int
+}
+
+// Fit a shared desktop inside its slot before passing the same geometry to
+// either renderer. Camera panels keep their center crop.
+func layoutFor(job *wire.Job, frames []*frame) (scenes.Scene, bool) {
+	scene, ok := scenes.Find(job.Scene)
+	if !ok {
+		scene, _ = scenes.Find("auto")
+	}
+	scene = scene.Resolve(len(frames))
+	scene.Effect = job.Effect
+	scene.Panels = slices.Clone(scene.Panels)
+	for i := range scene.Panels {
+		p := &scene.Panels[i]
+		if p.Source >= len(frames) || job.Sources[p.Source].Kind != "screen" || p.Cube {
+			continue
+		}
+		src := frames[p.Source]
+		if src == nil {
+			continue
+		}
+		w := max(2, min(p.Width, p.Height*src.w/src.h)&^1)
+		h := max(2, min(p.Height, p.Width*src.h/src.w)&^1)
+		p.X += ((p.Width - w) / 2) &^ 1
+		p.Y += ((p.Height - h) / 2) &^ 1
+		p.Width, p.Height = w, h
+	}
+	return scene, ok
 }
 
 func paint(out []byte, scene scenes.Scene, input []*frame, n int) {
@@ -23,6 +53,14 @@ func paint(out []byte, scene scenes.Scene, input []*frame, n int) {
 		count := stride * (height / scale)
 		dst := out[:count]
 		out = out[count:]
+		if plane > 0 && scene.Effect != "" {
+			tone := byte(128)
+			if scene.Effect == "sepia" {
+				tone = [3]byte{0, 106, 148}[plane]
+			}
+			fill(dst, tone)
+			continue
+		}
 		fill(dst, [3]byte{25, 134, 124}[plane])
 		for _, p := range scene.Panels {
 			var src *frame

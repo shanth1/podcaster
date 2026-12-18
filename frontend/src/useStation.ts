@@ -210,7 +210,13 @@ export function useStation(home = false) {
       // Recording and gain writes can finish in either order. Apply only
       // the fields owned by the command and leave independent controls alone.
       return path === '/api/studio/mix'
-        ? mergeDesk(old, { ...old, mix: next.mix })
+        ? mergeDesk(old, {
+            ...old,
+            mix: next.mix,
+            layouts: next.layouts,
+            engines: next.engines,
+            renderer: next.renderer,
+          })
         : { ...old, record: next.record };
     });
   }

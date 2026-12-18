@@ -12,6 +12,8 @@ import (
 	"github.com/shanth1/podcaster/station/internal/broadcast"
 	"github.com/shanth1/podcaster/station/internal/httpapi"
 	"github.com/shanth1/podcaster/station/internal/program"
+	"github.com/shanth1/podcaster/station/internal/scenes"
+	"github.com/shanth1/podcaster/station/internal/video"
 )
 
 type startOptions struct {
@@ -104,7 +106,13 @@ func (s *Server) mix(w http.ResponseWriter, r *http.Request) {
 	if !httpapi.Decode(w, r, &input) {
 		return
 	}
-	if !s.bus.Configure(input) {
+	s.changes.Lock()
+	defer s.changes.Unlock()
+	current, _, _ := s.bus.Snapshot()
+	state, _, _ := s.runs.Snapshot(s.cfg.Room)
+	changingEngine := input.Engine != "" && current.Engine != input.Engine
+	active := state.Phase != broadcast.Idle && state.Phase != broadcast.Ended && state.Phase != broadcast.Failed
+	if (changingEngine && active) || !s.bus.Configure(input) {
 		httpapi.Error(w, 409, "invalid_mix")
 		return
 	}
@@ -120,6 +128,21 @@ func (s *Server) desk(w http.ResponseWriter, r *http.Request) {
 		result["callRevision"] = call.Revision
 		result["sharing"] = map[string]any{"call": call, "viewers": s.viewers.Snapshot(), "permanentKey": s.cfg.WatchKey != ""}
 		result["renderer"] = s.bus.RendererStatus()
+		result["engines"] = s.bus.Engines()
+		layouts := map[string][]scenes.Panel{}
+		count := len(m.Sources)
+		if count < 2 {
+			count = 4
+		}
+		for _, scene := range scenes.Catalog {
+			layouts[scene.ID] = scene.Resolve(count).Panels
+		}
+		result["layouts"] = layouts
+	} else {
+		// Screen presence and rendering choices belong to the private desk.
+		m.Sources = []video.Source{}
+		m.Engine, m.Actual = "", ""
+		result["mix"] = m
 	}
 	httpapi.JSON(w, 200, result)
 }

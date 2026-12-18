@@ -379,6 +379,28 @@ export default function Call({ station, config, display }: Props) {
                     disabled={call.busy}
                     onClick={call.toggleCamera}
                   />
+                  {call.joined &&
+                    (call.canShare ? (
+                      <Action
+                        variant="secondary"
+                        disabled={
+                          call.busy ||
+                          (!call.sharingScreen && call.phase !== 'connected')
+                        }
+                        onClick={call.toggleScreen}
+                      >
+                        {call.sharingScreen
+                          ? t('Остановить показ', 'Stop sharing')
+                          : t('Показать экран', 'Share screen')}
+                      </Action>
+                    ) : (
+                      <small>
+                        {t(
+                          'В этом браузере показ экрана недоступен.',
+                          'Screen sharing is unavailable in this browser.'
+                        )}
+                      </small>
+                    ))}
                   {call.sources.some((source) => !source.local) && (
                     <IconAction
                       icon={muted || monitoring ? 'mute' : 'volume'}
@@ -406,6 +428,19 @@ export default function Call({ station, config, display }: Props) {
                 </>
               )}
             </Cluster>
+            {call.joined && call.canShare && (
+              <p className="hint" role="status">
+                {call.sharingScreen
+                  ? t(
+                      'Экран виден участникам. Системный звук не передаётся.',
+                      'Your screen is visible to participants. System audio is off.'
+                    )
+                  : t(
+                      'Показ экрана может сразу попасть в эфир и запись. Выберите только нужное окно.',
+                      'Your screen may go directly on air and into the recording. Share only the window you need.'
+                    )}
+              </p>
+            )}
             {!call.sourceBusy && (
               <DevicePanel
                 stream={call.local}

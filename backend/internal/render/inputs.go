@@ -5,13 +5,14 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
-	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/livekit/protocol/livekit"
 	lksdk "github.com/livekit/server-sdk-go/v2"
 	"github.com/pion/webrtc/v4"
+	"github.com/shanth1/podcaster/station/internal/video"
 	"github.com/shanth1/podcaster/station/internal/wire"
 )
 
@@ -28,7 +29,7 @@ type source struct {
 
 type inputs struct {
 	mu      sync.RWMutex
-	sources map[string]*source
+	sources map[video.Source]*source
 }
 
 func validIdentity(identity string) bool {
@@ -36,25 +37,40 @@ func validIdentity(identity string) bool {
 }
 
 func (in *inputs) participant(identity string) *source {
-	if !validIdentity(identity) {
+	return in.track(video.Camera(identity))
+}
+
+func (in *inputs) track(slot video.Source) *source {
+	if !validIdentity(slot.Owner) || !slot.Valid() {
 		return nil
 	}
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	if in.sources == nil {
-		in.sources = make(map[string]*source)
+		in.sources = make(map[video.Source]*source)
 	}
-	if in.sources[identity] == nil {
-		in.sources[identity] = &source{}
+	if in.sources[slot] == nil {
+		in.sources[slot] = &source{}
 	}
-	return in.sources[identity]
+	return in.sources[slot]
+}
+
+func publicationSlot(owner string, pub *lksdk.RemoteTrackPublication) video.Source {
+	if pub.Source() == livekit.TrackSource_SCREEN_SHARE {
+		return video.Screen(owner)
+	}
+	return video.Camera(owner)
 }
 
 func (in *inputs) callbacks(ctx context.Context, cancel context.CancelFunc) *lksdk.RoomCallback {
 	cb := lksdk.NewRoomCallback()
 	cb.OnDisconnected = cancel
-	cb.OnTrackSubscribed = func(t *webrtc.TrackRemote, _ *lksdk.RemoteTrackPublication, p *lksdk.RemoteParticipant) {
-		s := in.participant(p.Identity())
+	cb.OnTrackSubscribed = func(t *webrtc.TrackRemote, pub *lksdk.RemoteTrackPublication, p *lksdk.RemoteParticipant) {
+		screen := pub.Source() == livekit.TrackSource_SCREEN_SHARE
+		if (t.Kind() == webrtc.RTPCodecTypeVideo && !screen && pub.Source() != livekit.TrackSource_CAMERA) || (t.Kind() == webrtc.RTPCodecTypeAudio && pub.Source() != livekit.TrackSource_MICROPHONE) {
+			return
+		}
+		s := in.track(publicationSlot(p.Identity(), pub))
 		if s == nil {
 			return
 		}
@@ -64,22 +80,22 @@ func (in *inputs) callbacks(ctx context.Context, cancel context.CancelFunc) *lks
 		case "video/vp8":
 			s.cam = t
 			s.picture = nil
-			go video(ctx, t, s)
+			go decodeVideo(ctx, t, s)
 		case "audio/opus":
 			s.mic = t
 			s.samples = nil
 			go audio(ctx, t, s)
 		}
 	}
-	cb.OnTrackUnsubscribed = func(t *webrtc.TrackRemote, _ *lksdk.RemoteTrackPublication, p *lksdk.RemoteParticipant) {
-		in.removeTrack(p.Identity(), t)
+	cb.OnTrackUnsubscribed = func(t *webrtc.TrackRemote, pub *lksdk.RemoteTrackPublication, p *lksdk.RemoteParticipant) {
+		in.removeTrack(publicationSlot(p.Identity(), pub), t)
 	}
 	return cb
 }
 
-func (in *inputs) removeTrack(identity string, t *webrtc.TrackRemote) {
+func (in *inputs) removeTrack(slot video.Source, t *webrtc.TrackRemote) {
 	in.mu.RLock()
-	s := in.sources[identity]
+	s := in.sources[slot]
 	in.mu.RUnlock()
 	if s == nil {
 		return
@@ -87,10 +103,12 @@ func (in *inputs) removeTrack(identity string, t *webrtc.TrackRemote) {
 	s.mu.Lock()
 	if s.cam == t {
 		s.cam = nil
+		s.lastFrame = time.Time{}
 		s.picture = nil
 	}
 	if s.mic == t {
 		s.mic = nil
+		s.lastAudio = time.Time{}
 		s.samples = nil
 	}
 	s.mu.Unlock()
@@ -102,6 +120,7 @@ func (in *inputs) wait(ctx context.Context) error {
 	tick := time.NewTicker(40 * time.Millisecond)
 	defer tick.Stop()
 	s := in.participant("host")
+	screen := in.track(video.Screen("host"))
 	for {
 		select {
 		case <-ctx.Done():
@@ -112,6 +131,9 @@ func (in *inputs) wait(ctx context.Context) error {
 			s.mu.Lock()
 			ok := s.picture != nil || !s.lastAudio.IsZero()
 			s.mu.Unlock()
+			screen.mu.Lock()
+			ok = ok || screen.picture != nil
+			screen.mu.Unlock()
 			if ok {
 				return nil
 			}
@@ -119,51 +141,36 @@ func (in *inputs) wait(ctx context.Context) error {
 	}
 }
 
-func (in *inputs) snapshot(pcm []byte, levels []*wire.ParticipantLevel) ([]*frame, bool) {
-	type participant struct {
-		identity string
-		gain     int32
-		source   *source
-	}
+func (in *inputs) snapshot(pcm []byte, job *wire.Job) ([]*frame, bool) {
 	in.mu.RLock()
-	byIdentity := make(map[string]participant, len(levels)+1)
-	byIdentity["host"] = participant{identity: "host", gain: 100, source: in.sources["host"]}
-	for _, level := range levels {
-		if level != nil && validIdentity(level.Identity) {
-			byIdentity[level.Identity] = participant{identity: level.Identity, gain: level.Gain, source: in.sources[level.Identity]}
-		}
-	}
-	ordered := make([]participant, 0, len(byIdentity))
-	for _, p := range byIdentity {
-		ordered = append(ordered, p)
-	}
-	in.mu.RUnlock()
-	sort.Slice(ordered, func(i, j int) bool {
-		if ordered[i].identity == "host" {
-			return true
-		}
-		if ordered[j].identity == "host" {
-			return false
-		}
-		return ordered[i].identity < ordered[j].identity
-	})
-
-	pictures := make([]*frame, len(ordered))
-	var acc [samples]float64
+	defer in.mu.RUnlock()
+	pictures := make([]*frame, len(job.Sources))
 	active := false
-	for i, p := range ordered {
-		s := p.source
+	for i, slot := range job.Sources {
+		s := in.sources[video.Source{Owner: slot.Owner, Kind: slot.Kind}]
+		screen := slot.Kind == "screen"
 		if s == nil {
 			continue
 		}
 		s.mu.Lock()
-		if time.Since(s.lastFrame) < 2*time.Second {
+		// Static screens may stop emitting new frames until the next change.
+		if screen || time.Since(s.lastFrame) < 2*time.Second {
 			pictures[i] = s.picture
 		}
-		active = active || pictures[i] != nil || time.Since(s.lastAudio) < 3*time.Second
+		active = active || pictures[i] != nil
+		s.mu.Unlock()
+	}
+	var acc [samples]float64
+	for _, level := range job.Levels {
+		s := in.sources[video.Camera(level.Identity)]
+		if s == nil {
+			continue
+		}
+		s.mu.Lock()
+		active = active || time.Since(s.lastAudio) < 3*time.Second
 		// A quadratic perceptual curve keeps 100% at unity, gives 200%
 		// +12 dB (4x amplitude), and makes low slider positions useful.
-		gain := math.Pow(float64(p.gain)/100, 2)
+		gain := math.Pow(float64(level.Gain)/100, 2)
 		n := min(samples, len(s.samples))
 		for j, v := range s.samples[:n] {
 			factor := min(1, float64(j)/240)

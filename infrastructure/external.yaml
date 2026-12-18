@@ -23,6 +23,20 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+  signaliki-render:
+    image: podcaster-render:${RELEASE:?set RELEASE}
+    pull_policy: never
+    deploy:
+      replicas: ${SERVER_RENDER:-0}
+    environment:
+      SERVER_WORKER: "1"
+      WORKER_KEY: ${WORKER_KEY:?set WORKER_KEY}
+      WORKER_URL: http://signaliki-web:18091
+      WORKER_SIGNAL_URL: ws://signaliki-livekit:7880
+    networks: [gateway]
+    depends_on: [signaliki-web]
+    restart: unless-stopped
+    logging: *logs
   signaliki-livekit:
     image: livekit/livekit-server:v1.13.11
     command: --config /etc/livekit.yaml

@@ -14,6 +14,10 @@ const desk: Desk = {
   record: 'writing',
   mix: {
     scene: 'grid',
+    sources: [],
+    engine: 'auto',
+    actual: '',
+    effect: '',
     levels: { host: 100 },
     revision: 4,
     applied: 4,

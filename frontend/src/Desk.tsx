@@ -55,6 +55,11 @@ export function RecordingStatus({ state }: { state?: string }) {
 
 function failureMessage(code?: string) {
   switch (code) {
+    case 'gpu_failed':
+      return t(
+        'Сбой GPU. Проверьте Bevy или выберите автоматический режим и повторите запуск.',
+        'GPU failed. Check Bevy or choose Auto and start again.'
+      );
     case 'renderer_unavailable':
     case 'renderer_disconnected':
       return t(

@@ -9,6 +9,7 @@ import (
 
 	"github.com/pion/webrtc/v4"
 	"github.com/shanth1/podcaster/station/internal/scenes"
+	"github.com/shanth1/podcaster/station/internal/video"
 	"github.com/shanth1/podcaster/station/internal/wire"
 )
 
@@ -17,17 +18,17 @@ func TestScenes(t *testing.T) {
 	data := make([]byte, width*height*3/2)
 	for _, s := range scenes.Catalog {
 		t.Run(s.ID, func(t *testing.T) {
-			paint(data, s, []*frame{a, b}, 0)
+			paint(data, s.Resolve(2), []*frame{a, b}, 0)
 			luma := data[:width*height]
-			if !bytes.Contains(luma, []byte{63}) || !bytes.Contains(luma, []byte{198}) {
+			if !bytes.Contains(luma, []byte{63}) || s.ID != "solo" && !bytes.Contains(luma, []byte{198}) {
 				t.Fatal("missing source")
 			}
 			before := bytes.Clone(luma)
-			paint(data, s, []*frame{a, b}, 40)
+			paint(data, s.Resolve(2), []*frame{a, b}, 40)
 			if s.ID == "cube" && bytes.Equal(before, luma) {
 				t.Fatal("cube did not move")
 			}
-			paint(data, s, []*frame{nil, b}, 60)
+			paint(data, s.Resolve(2), []*frame{nil, b}, 60)
 			if bytes.Contains(luma, []byte{63}) {
 				t.Fatal("stale picture")
 			}
@@ -71,13 +72,9 @@ func TestParticipantOrderAndIdentity(t *testing.T) {
 	z.picture = &frame{pixels: []byte{30}}
 	now := time.Now()
 	host.lastFrame, a.lastFrame, z.lastFrame = now, now, now
-	pictures, _ := in.snapshot(make([]byte, samples*2), []*wire.ParticipantLevel{
-		{Identity: "guest-z", Gain: 100},
-		{Identity: "host", Gain: 100},
-		{Identity: "guest-a", Gain: 100},
-	})
-	if len(pictures) != 3 || pictures[0] != host.picture || pictures[1] != a.picture || pictures[2] != z.picture {
-		t.Fatal("sources are not ordered host first, then by identity")
+	pictures, _ := in.snapshot(make([]byte, samples*2), &wire.Job{Sources: []*wire.VideoSource{{Owner: "guest-z", Kind: "camera"}, {Owner: "host", Kind: "camera"}, {Owner: "guest-a", Kind: "camera"}}})
+	if len(pictures) != 3 || pictures[0] != z.picture || pictures[1] != host.picture || pictures[2] != a.picture {
+		t.Fatal("ignored selected video order")
 	}
 }
 
@@ -86,24 +83,24 @@ func TestTrackRemovalIsAddressed(t *testing.T) {
 	host, guest := in.participant("host"), in.participant("guest-a")
 	oldCam, newCam, hostMic, guestCam := &webrtc.TrackRemote{}, &webrtc.TrackRemote{}, &webrtc.TrackRemote{}, &webrtc.TrackRemote{}
 	host.cam, host.mic, guest.cam = oldCam, hostMic, guestCam
-	in.removeTrack("guest-a", oldCam)
+	in.removeTrack(video.Camera("guest-a"), oldCam)
 	if guest.cam != guestCam || host.cam != oldCam {
 		t.Fatal("unsubscribe cleared the wrong participant or track")
 	}
-	in.removeTrack("guest-a", guestCam)
+	in.removeTrack(video.Camera("guest-a"), guestCam)
 	if guest.cam != nil || host.cam != oldCam {
 		t.Fatal("guest unsubscribe cleared the wrong participant")
 	}
-	in.removeTrack("host", oldCam)
+	in.removeTrack(video.Camera("host"), oldCam)
 	if host.cam != nil || host.mic != hostMic || guest.cam != nil {
 		t.Fatal("video unsubscribe cleared another track")
 	}
 	host.cam = newCam
-	in.removeTrack("host", oldCam)
+	in.removeTrack(video.Camera("host"), oldCam)
 	if host.cam != newCam {
 		t.Fatal("stale unsubscribe cleared a replacement track")
 	}
-	in.removeTrack("host", hostMic)
+	in.removeTrack(video.Camera("host"), hostMic)
 	if host.mic != nil || host.cam != newCam {
 		t.Fatal("audio unsubscribe cleared another track")
 	}
@@ -121,7 +118,7 @@ func TestProgramLevels(t *testing.T) {
 			host.samples = append(host.samples, 5000)
 			guest.samples = append(guest.samples, 2000)
 		}
-		in.snapshot(block, []*wire.ParticipantLevel{{Identity: "host", Gain: c.host}, {Identity: "guest-a", Gain: c.guest}})
+		in.snapshot(block, &wire.Job{Levels: []*wire.ParticipantLevel{{Identity: "host", Gain: c.host}, {Identity: "guest-a", Gain: c.guest}}})
 		if have := int16(binary.LittleEndian.Uint16(block[len(block)-2:])); have != c.want {
 			t.Fatalf("have %d want %d", have, c.want)
 		}
@@ -141,12 +138,12 @@ func TestProgramMixesAllParticipants(t *testing.T) {
 		levels = append(levels, &wire.ParticipantLevel{Identity: identity, Gain: gains[identity]})
 	}
 	block := make([]byte, samples*2)
-	in.snapshot(block, levels)
+	in.snapshot(block, &wire.Job{Levels: levels})
 	if have := int16(binary.LittleEndian.Uint16(block[len(block)-2:])); have != 2000 {
 		t.Fatalf("four-participant mix = %d, want 2000", have)
 	}
 	for identity := range values {
-		if len(in.sources[identity].samples) != 0 {
+		if len(in.sources[video.Camera(identity)].samples) != 0 {
 			t.Fatal("participant audio was not consumed", identity)
 		}
 	}
@@ -167,7 +164,7 @@ func TestProgramPeaksDoNotWrap(t *testing.T) {
 			}
 		}
 		out := make([]byte, 2*samples)
-		in.snapshot(out, levels)
+		in.snapshot(out, &wire.Job{Levels: levels})
 		peak := int16(binary.LittleEndian.Uint16(out[len(out)-2:])) * sign
 		if peak < 26000 || peak > 32000 {
 			t.Fatalf("invalid peak %d", peak)
@@ -182,8 +179,39 @@ func BenchmarkCompose(b *testing.B) {
 	for _, scene := range scenes.Catalog {
 		b.Run(scene.ID, func(b *testing.B) {
 			for i := 0; i < b.N; i++ {
-				paint(out, scene, []*frame{a, v}, i)
+				paint(out, scene.Resolve(2), []*frame{a, v}, i)
 			}
 		})
+	}
+}
+
+func TestScreenAndCamera(t *testing.T) {
+	var in inputs
+	cam := in.participant("host")
+	screen := in.track(video.Screen("host"))
+	screen.cam = &webrtc.TrackRemote{}
+	cam.lastFrame = time.Now()
+	cam.picture = &frame{bytes.Repeat([]byte{80}, 24), 4, 4}
+	screen.picture = &frame{bytes.Repeat([]byte{200}, 48), 8, 4}
+	job := &wire.Job{Scene: "grid", Effect: "mono", Sources: []*wire.VideoSource{{Owner: "host", Kind: "screen"}, {Owner: "host", Kind: "camera"}}}
+	pcm := make([]byte, samples*2)
+	frames, active := in.snapshot(pcm, job)
+	if !active || frames[0] != screen.picture || frames[1] != cam.picture {
+		t.Fatal("screen replaced camera")
+	}
+	layout, _ := layoutFor(job, frames)
+	out := make([]byte, width*height*3/2)
+	paint(out, layout, frames, 0)
+	if out[0] != 25 || out[200*width] != 200 || out[width-1] != 80 || out[width*height] != 128 || out[len(out)-1] != 128 {
+		t.Fatal("screen fit, camera crop or monochrome failed")
+	}
+	original, _ := scenes.Find("grid")
+	if original.Panels[0].Height != 720 {
+		t.Fatal("mutated catalog")
+	}
+	in.removeTrack(video.Screen("host"), screen.cam)
+	frames, _ = in.snapshot(pcm, job)
+	if frames[0] != nil || frames[1] != cam.picture {
+		t.Fatal("wrong track removed")
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"github.com/shanth1/podcaster/station/internal/broadcast"
 	"github.com/shanth1/podcaster/station/internal/recording"
 	"github.com/shanth1/podcaster/station/internal/scenes"
+	"github.com/shanth1/podcaster/station/internal/video"
 	"github.com/shanth1/podcaster/station/internal/wire"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -23,6 +25,10 @@ import (
 )
 
 type Mix struct {
+	Sources  []video.Source   `json:"sources"`
+	Engine   string           `json:"engine"`
+	Actual   string           `json:"actual"`
+	Effect   string           `json:"effect"`
 	Scene    string           `json:"scene"`
 	Levels   map[string]int32 `json:"levels"`
 	Revision uint64           `json:"revision"`
@@ -53,12 +59,16 @@ type Bus struct {
 	mix           Mix
 	rec           recorder
 	viewers       map[string]time.Time
-	workers       map[string]time.Time
+	workers       map[string]worker
 	now           func() time.Time
 }
 
 func New(url, key, dir string, ticket func() (string, error)) *Bus {
-	return &Bus{rec: recorder{archive: recording.Archive{Dir: dir}}, url: url, key: key, dir: dir, ticket: ticket, mix: Mix{Scene: "grid", Levels: map[string]int32{"host": 100}, Revision: 1}, workers: make(map[string]time.Time), now: time.Now}
+	return &Bus{
+		rec: recorder{archive: recording.Archive{Dir: dir}}, url: url, key: key, dir: dir, ticket: ticket,
+		mix:     Mix{Scene: "auto", Engine: "auto", Sources: []video.Source{}, Levels: map[string]int32{"host": 100}, Revision: 1},
+		workers: make(map[string]worker), now: time.Now,
+	}
 }
 
 func (b *Bus) RPC() *grpc.Server {
@@ -80,6 +90,7 @@ func (b *Bus) Run(ctx context.Context, job broadcast.Job, ready func()) error {
 	b.viewers = make(map[string]time.Time)
 	b.mix.Applied = 0
 	b.mix.Fallback = false
+	b.mix.Actual = ""
 	b.mu.Unlock()
 	defer func() {
 		b.mu.Lock()
@@ -123,23 +134,28 @@ func (b *Bus) Run(ctx context.Context, job broadcast.Job, ready func()) error {
 func (b *Bus) Poll(ctx context.Context, w *wire.Worker) (*wire.Job, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if w.Id == "" {
+	if w.Id == "" || w.Protocol != 2 {
 		return &wire.Job{}, nil
 	}
 	now := b.now()
 	for id, last := range b.workers {
-		if now.Sub(last) > 10*time.Second {
+		if now.Sub(last.last) > 10*time.Second {
 			delete(b.workers, id)
 		}
 	}
-	if len(b.workers) < 64 || b.workers[w.Id] != (time.Time{}) {
-		b.workers[w.Id] = now
-	}
-	s := b.current
-	if s == nil || (s.worker != "" && s.worker != w.Id) {
+	if _, known := b.workers[w.Id]; !known && len(b.workers) >= 64 {
 		return &wire.Job{}, nil
 	}
-	msg := &wire.Job{Id: s.id, Lease: s.lease, Scene: b.mix.Scene, Revision: b.mix.Revision, AllowEmpty: s.allowEmpty}
+	candidate := worker{now, w.Gpu, w.Server}
+	b.workers[w.Id] = candidate
+	s := b.current
+	if s == nil || (s.worker == "" && !b.eligible(candidate)) || (s.worker != "" && s.worker != w.Id) {
+		return &wire.Job{}, nil
+	}
+	msg := &wire.Job{Engine: b.mix.Engine, Effect: b.mix.Effect, Id: s.id, Lease: s.lease, Scene: b.mix.Scene, Revision: b.mix.Revision, AllowEmpty: s.allowEmpty}
+	for _, src := range b.mix.Sources {
+		msg.Sources = append(msg.Sources, &wire.VideoSource{Owner: src.Owner, Kind: src.Kind})
+	}
 	for _, identity := range orderedParticipants(b.mix.Levels) {
 		msg.Levels = append(msg.Levels, &wire.ParticipantLevel{Identity: identity, Gain: b.mix.Levels[identity]})
 	}
@@ -165,7 +181,7 @@ func (b *Bus) Report(ctx context.Context, out *wire.Output) (*wire.Ack, error) {
 	if out.Failure != "" {
 		code := "worker_failed"
 		switch out.Failure {
-		case "renderer_unavailable", "renderer_disconnected", "host_media_missing", "livekit_failed", "encoder_failed", "output_stalled", "input_lost":
+		case "gpu_failed", "renderer_unavailable", "renderer_disconnected", "host_media_missing", "livekit_failed", "encoder_failed", "output_stalled", "input_lost":
 			code = out.Failure
 		}
 		select {
@@ -180,6 +196,10 @@ func (b *Bus) Report(ctx context.Context, out *wire.Output) (*wire.Ack, error) {
 	if out.Applied >= b.mix.Applied {
 		b.mix.Applied = out.Applied
 		b.mix.Fallback = out.Fallback
+		b.mix.Actual = out.Engine
+		if out.Engine == "cpu" && b.workers[s.worker].server {
+			b.mix.Actual = "server"
+		}
 	}
 	if len(out.Segment) == 0 {
 		return &wire.Ack{}, nil
@@ -210,7 +230,7 @@ func (b *Bus) Report(ctx context.Context, out *wire.Output) (*wire.Ack, error) {
 	return &wire.Ack{}, nil
 }
 
-const maxParticipants = 16
+const maxParticipants = scenes.MaxSources / 2
 
 func validParticipant(identity string) bool {
 	return identity == "host" || strings.HasPrefix(identity, "guest-") && len(identity) > len("guest-")
@@ -257,6 +277,28 @@ func (b *Bus) Configure(m Mix) bool {
 			return false
 		}
 	}
+	if m.Engine == "" {
+		m.Engine = b.mix.Engine
+	}
+	switch m.Engine {
+	case "auto", "gpu", "server", "cpu":
+	default:
+		return false
+	}
+	if b.current != nil && b.mix.Engine != m.Engine {
+		return false
+	}
+	switch m.Effect {
+	case "", "mono", "sepia":
+	default:
+		return false
+	}
+	if !validOrder(b.mix.Sources, m.Sources) {
+		return false
+	}
+	b.mix.Sources = slices.Clone(m.Sources)
+	b.mix.Engine = m.Engine
+	b.mix.Effect = m.Effect
 	b.mix.Scene = m.Scene
 	b.mix.Levels = cloneLevels(m.Levels)
 	b.mix.Revision++
@@ -293,6 +335,7 @@ func (b *Bus) RemoveParticipant(identity string) bool {
 		return true
 	}
 	delete(b.mix.Levels, identity)
+	b.mix.Sources = slices.DeleteFunc(b.mix.Sources, func(s video.Source) bool { return s.Owner == identity })
 	b.mix.Revision++
 	return true
 }
@@ -308,21 +351,8 @@ func (b *Bus) Snapshot() (Mix, int, string) {
 	state, _ := b.rec.status()
 	mix := b.mix
 	mix.Levels = cloneLevels(b.mix.Levels)
+	mix.Sources = append([]video.Source{}, b.mix.Sources...)
 	return mix, len(b.viewers), state
-}
-
-func (b *Bus) RendererStatus() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if len(b.workers) == 0 {
-		return "unknown"
-	}
-	for _, last := range b.workers {
-		if b.now().Sub(last) <= 2*time.Second {
-			return "healthy"
-		}
-	}
-	return "unavailable"
 }
 
 func (b *Bus) Presence(id, run string, active bool) {

@@ -24,6 +24,9 @@ const (
 type Worker struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Protocol      uint32                 `protobuf:"varint,2,opt,name=protocol,proto3" json:"protocol,omitempty"`
+	Gpu           bool                   `protobuf:"varint,3,opt,name=gpu,proto3" json:"gpu,omitempty"`
+	Server        bool                   `protobuf:"varint,4,opt,name=server,proto3" json:"server,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -65,6 +68,79 @@ func (x *Worker) GetId() string {
 	return ""
 }
 
+func (x *Worker) GetProtocol() uint32 {
+	if x != nil {
+		return x.Protocol
+	}
+	return 0
+}
+
+func (x *Worker) GetGpu() bool {
+	if x != nil {
+		return x.Gpu
+	}
+	return false
+}
+
+func (x *Worker) GetServer() bool {
+	if x != nil {
+		return x.Server
+	}
+	return false
+}
+
+type VideoSource struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Owner         string                 `protobuf:"bytes,1,opt,name=owner,proto3" json:"owner,omitempty"`
+	Kind          string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VideoSource) Reset() {
+	*x = VideoSource{}
+	mi := &file_contracts_render_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VideoSource) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VideoSource) ProtoMessage() {}
+
+func (x *VideoSource) ProtoReflect() protoreflect.Message {
+	mi := &file_contracts_render_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VideoSource.ProtoReflect.Descriptor instead.
+func (*VideoSource) Descriptor() ([]byte, []int) {
+	return file_contracts_render_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *VideoSource) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *VideoSource) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
 type ParticipantLevel struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Identity      string                 `protobuf:"bytes,1,opt,name=identity,proto3" json:"identity,omitempty"`
@@ -75,7 +151,7 @@ type ParticipantLevel struct {
 
 func (x *ParticipantLevel) Reset() {
 	*x = ParticipantLevel{}
-	mi := &file_contracts_render_proto_msgTypes[1]
+	mi := &file_contracts_render_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -87,7 +163,7 @@ func (x *ParticipantLevel) String() string {
 func (*ParticipantLevel) ProtoMessage() {}
 
 func (x *ParticipantLevel) ProtoReflect() protoreflect.Message {
-	mi := &file_contracts_render_proto_msgTypes[1]
+	mi := &file_contracts_render_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -100,7 +176,7 @@ func (x *ParticipantLevel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ParticipantLevel.ProtoReflect.Descriptor instead.
 func (*ParticipantLevel) Descriptor() ([]byte, []int) {
-	return file_contracts_render_proto_rawDescGZIP(), []int{1}
+	return file_contracts_render_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ParticipantLevel) GetIdentity() string {
@@ -127,13 +203,16 @@ type Job struct {
 	Revision      uint64                 `protobuf:"varint,8,opt,name=revision,proto3" json:"revision,omitempty"`
 	AllowEmpty    bool                   `protobuf:"varint,9,opt,name=allow_empty,json=allowEmpty,proto3" json:"allow_empty,omitempty"`
 	Levels        []*ParticipantLevel    `protobuf:"bytes,10,rep,name=levels,proto3" json:"levels,omitempty"`
+	Sources       []*VideoSource         `protobuf:"bytes,11,rep,name=sources,proto3" json:"sources,omitempty"`
+	Engine        string                 `protobuf:"bytes,12,opt,name=engine,proto3" json:"engine,omitempty"`
+	Effect        string                 `protobuf:"bytes,13,opt,name=effect,proto3" json:"effect,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Job) Reset() {
 	*x = Job{}
-	mi := &file_contracts_render_proto_msgTypes[2]
+	mi := &file_contracts_render_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -145,7 +224,7 @@ func (x *Job) String() string {
 func (*Job) ProtoMessage() {}
 
 func (x *Job) ProtoReflect() protoreflect.Message {
-	mi := &file_contracts_render_proto_msgTypes[2]
+	mi := &file_contracts_render_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -158,7 +237,7 @@ func (x *Job) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Job.ProtoReflect.Descriptor instead.
 func (*Job) Descriptor() ([]byte, []int) {
-	return file_contracts_render_proto_rawDescGZIP(), []int{2}
+	return file_contracts_render_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Job) GetId() string {
@@ -217,6 +296,27 @@ func (x *Job) GetLevels() []*ParticipantLevel {
 	return nil
 }
 
+func (x *Job) GetSources() []*VideoSource {
+	if x != nil {
+		return x.Sources
+	}
+	return nil
+}
+
+func (x *Job) GetEngine() string {
+	if x != nil {
+		return x.Engine
+	}
+	return ""
+}
+
+func (x *Job) GetEffect() string {
+	if x != nil {
+		return x.Effect
+	}
+	return ""
+}
+
 type Output struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -226,13 +326,14 @@ type Output struct {
 	Segment       []byte                 `protobuf:"bytes,5,opt,name=segment,proto3" json:"segment,omitempty"`
 	Failure       string                 `protobuf:"bytes,6,opt,name=failure,proto3" json:"failure,omitempty"`
 	Fallback      bool                   `protobuf:"varint,7,opt,name=fallback,proto3" json:"fallback,omitempty"`
+	Engine        string                 `protobuf:"bytes,8,opt,name=engine,proto3" json:"engine,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Output) Reset() {
 	*x = Output{}
-	mi := &file_contracts_render_proto_msgTypes[3]
+	mi := &file_contracts_render_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -244,7 +345,7 @@ func (x *Output) String() string {
 func (*Output) ProtoMessage() {}
 
 func (x *Output) ProtoReflect() protoreflect.Message {
-	mi := &file_contracts_render_proto_msgTypes[3]
+	mi := &file_contracts_render_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -257,7 +358,7 @@ func (x *Output) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Output.ProtoReflect.Descriptor instead.
 func (*Output) Descriptor() ([]byte, []int) {
-	return file_contracts_render_proto_rawDescGZIP(), []int{3}
+	return file_contracts_render_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Output) GetId() string {
@@ -309,6 +410,13 @@ func (x *Output) GetFallback() bool {
 	return false
 }
 
+func (x *Output) GetEngine() string {
+	if x != nil {
+		return x.Engine
+	}
+	return ""
+}
+
 type Ack struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -317,7 +425,7 @@ type Ack struct {
 
 func (x *Ack) Reset() {
 	*x = Ack{}
-	mi := &file_contracts_render_proto_msgTypes[4]
+	mi := &file_contracts_render_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -329,7 +437,7 @@ func (x *Ack) String() string {
 func (*Ack) ProtoMessage() {}
 
 func (x *Ack) ProtoReflect() protoreflect.Message {
-	mi := &file_contracts_render_proto_msgTypes[4]
+	mi := &file_contracts_render_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -342,19 +450,25 @@ func (x *Ack) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Ack.ProtoReflect.Descriptor instead.
 func (*Ack) Descriptor() ([]byte, []int) {
-	return file_contracts_render_proto_rawDescGZIP(), []int{4}
+	return file_contracts_render_proto_rawDescGZIP(), []int{5}
 }
 
 var File_contracts_render_proto protoreflect.FileDescriptor
 
 const file_contracts_render_proto_rawDesc = "" +
 	"\n" +
-	"\x16contracts/render.proto\x12\fpodcaster.v1\"\x18\n" +
+	"\x16contracts/render.proto\x12\fpodcaster.v1\"^\n" +
 	"\x06Worker\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"B\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
+	"\bprotocol\x18\x02 \x01(\rR\bprotocol\x12\x10\n" +
+	"\x03gpu\x18\x03 \x01(\bR\x03gpu\x12\x16\n" +
+	"\x06server\x18\x04 \x01(\bR\x06server\"7\n" +
+	"\vVideoSource\x12\x14\n" +
+	"\x05owner\x18\x01 \x01(\tR\x05owner\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\"B\n" +
 	"\x10ParticipantLevel\x12\x1a\n" +
 	"\bidentity\x18\x01 \x01(\tR\bidentity\x12\x12\n" +
-	"\x04gain\x18\x02 \x01(\x05R\x04gain\"\xf7\x01\n" +
+	"\x04gain\x18\x02 \x01(\x05R\x04gain\"\xdc\x02\n" +
 	"\x03Job\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05lease\x18\x02 \x01(\tR\x05lease\x12\x10\n" +
@@ -365,7 +479,10 @@ const file_contracts_render_proto_rawDesc = "" +
 	"\vallow_empty\x18\t \x01(\bR\n" +
 	"allowEmpty\x126\n" +
 	"\x06levels\x18\n" +
-	" \x03(\v2\x1e.podcaster.v1.ParticipantLevelR\x06levelsJ\x04\b\x06\x10\aJ\x04\b\a\x10\bR\x04hostR\x05guest\"\xb4\x01\n" +
+	" \x03(\v2\x1e.podcaster.v1.ParticipantLevelR\x06levels\x123\n" +
+	"\asources\x18\v \x03(\v2\x19.podcaster.v1.VideoSourceR\asources\x12\x16\n" +
+	"\x06engine\x18\f \x01(\tR\x06engine\x12\x16\n" +
+	"\x06effect\x18\r \x01(\tR\x06effectJ\x04\b\x06\x10\aJ\x04\b\a\x10\bR\x04hostR\x05guest\"\xcc\x01\n" +
 	"\x06Output\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05lease\x18\x02 \x01(\tR\x05lease\x12\x1a\n" +
@@ -373,7 +490,8 @@ const file_contracts_render_proto_rawDesc = "" +
 	"\aapplied\x18\x04 \x01(\x04R\aapplied\x12\x18\n" +
 	"\asegment\x18\x05 \x01(\fR\asegment\x12\x18\n" +
 	"\afailure\x18\x06 \x01(\tR\afailure\x12\x1a\n" +
-	"\bfallback\x18\a \x01(\bR\bfallback\"\x05\n" +
+	"\bfallback\x18\a \x01(\bR\bfallback\x12\x16\n" +
+	"\x06engine\x18\b \x01(\tR\x06engine\"\x05\n" +
 	"\x03Ack2l\n" +
 	"\x06Render\x12/\n" +
 	"\x04Poll\x12\x14.podcaster.v1.Worker\x1a\x11.podcaster.v1.Job\x121\n" +
@@ -391,25 +509,27 @@ func file_contracts_render_proto_rawDescGZIP() []byte {
 	return file_contracts_render_proto_rawDescData
 }
 
-var file_contracts_render_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_contracts_render_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_contracts_render_proto_goTypes = []any{
 	(*Worker)(nil),           // 0: podcaster.v1.Worker
-	(*ParticipantLevel)(nil), // 1: podcaster.v1.ParticipantLevel
-	(*Job)(nil),              // 2: podcaster.v1.Job
-	(*Output)(nil),           // 3: podcaster.v1.Output
-	(*Ack)(nil),              // 4: podcaster.v1.Ack
+	(*VideoSource)(nil),      // 1: podcaster.v1.VideoSource
+	(*ParticipantLevel)(nil), // 2: podcaster.v1.ParticipantLevel
+	(*Job)(nil),              // 3: podcaster.v1.Job
+	(*Output)(nil),           // 4: podcaster.v1.Output
+	(*Ack)(nil),              // 5: podcaster.v1.Ack
 }
 var file_contracts_render_proto_depIdxs = []int32{
-	1, // 0: podcaster.v1.Job.levels:type_name -> podcaster.v1.ParticipantLevel
-	0, // 1: podcaster.v1.Render.Poll:input_type -> podcaster.v1.Worker
-	3, // 2: podcaster.v1.Render.Report:input_type -> podcaster.v1.Output
-	2, // 3: podcaster.v1.Render.Poll:output_type -> podcaster.v1.Job
-	4, // 4: podcaster.v1.Render.Report:output_type -> podcaster.v1.Ack
-	3, // [3:5] is the sub-list for method output_type
-	1, // [1:3] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	2, // 0: podcaster.v1.Job.levels:type_name -> podcaster.v1.ParticipantLevel
+	1, // 1: podcaster.v1.Job.sources:type_name -> podcaster.v1.VideoSource
+	0, // 2: podcaster.v1.Render.Poll:input_type -> podcaster.v1.Worker
+	4, // 3: podcaster.v1.Render.Report:input_type -> podcaster.v1.Output
+	3, // 4: podcaster.v1.Render.Poll:output_type -> podcaster.v1.Job
+	5, // 5: podcaster.v1.Render.Report:output_type -> podcaster.v1.Ack
+	4, // [4:6] is the sub-list for method output_type
+	2, // [2:4] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_contracts_render_proto_init() }
@@ -423,7 +543,7 @@ func file_contracts_render_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_contracts_render_proto_rawDesc), len(file_contracts_render_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -1,10 +1,12 @@
 package studio
 
 import (
+	"context"
 	"net/http"
 	"time"
 
 	"github.com/shanth1/podcaster/station/internal/httpapi"
+	"github.com/shanth1/podcaster/station/internal/video"
 )
 
 const hostSourceTTL = 12 * time.Second
@@ -151,4 +153,28 @@ func (s *Server) joinGuest(w http.ResponseWriter, r *http.Request) {
 		defer s.mu.Unlock()
 		return s.sourceSnapshot(guest.ID, client, guest.CallID, time.Now()).Owned
 	})
+}
+
+// The RPC runs outside the mutation lock. Never apply observations to a
+// different call, or interpret a transient API failure as everyone leaving.
+func (s *Server) MonitorSources(ctx context.Context, publishers func(string) ([]video.Source, error)) {
+	tick := time.NewTicker(600 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			call := s.call.ID()
+			present, err := publishers(call)
+			if err != nil {
+				continue
+			}
+			s.changes.Lock()
+			if s.call.ID() == call {
+				s.bus.SyncSources(present)
+			}
+			s.changes.Unlock()
+		}
+	}
 }

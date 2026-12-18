@@ -32,7 +32,7 @@ func TestRoleGrants(t *testing.T) {
 				if *g.CanPublish || len(g.CanPublishSources) != 0 || grants.Identity != "renderer" {
 					t.Fatal("unexpected renderer grant")
 				}
-			} else if !*g.CanPublish || len(g.CanPublishSources) != 2 || grants.Identity != test.identity {
+			} else if !*g.CanPublish || len(g.CanPublishSources) != 3 || g.CanPublishSources[2] != "screen_share" || grants.Identity != test.identity {
 				t.Fatal("invalid speaker grant")
 			}
 		})

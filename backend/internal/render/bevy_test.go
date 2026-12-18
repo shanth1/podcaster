@@ -23,7 +23,7 @@ func bevyFixture(t testing.TB) (*compositor, []*frame, []byte) {
 func TestBevyFrames(t *testing.T) {
 	c, src, out := bevyFixture(t)
 	scene, _ := scenes.Find("cube")
-	if !c.draw(out, scene, src, 0) || out[360*width+360] != 63 || out[360*width+1000] != 190 {
+	if !c.draw(out, scene.Resolve(2), src, 0) || out[360*width+360] != 63 || out[360*width+1000] != 190 {
 		t.Fatal("missing cube or guest")
 	}
 	scene, _ = scenes.Find("grid")
@@ -42,12 +42,21 @@ func TestBevyStartFailure(t *testing.T) {
 	defer c.close()
 	scene, _ := scenes.Find("cube")
 	out := make([]byte, width*height*3/2)
-	if c.draw(out, scene, []*frame{}, 0) || out[0] != 38 {
-		t.Fatal("expected CPU grid")
+	if c.draw(out, scene, []*frame{}, 0) || out[100*width+1000] != 38 {
+		t.Fatal("expected same scene on CPU")
 	}
 }
 
-func TestMoreThanTwoSourcesUseDynamicCPUGrid(t *testing.T) {
+func TestStrictGPUDoesNotComposeOnCPU(t *testing.T) {
+	c := newCompositor(t.Context(), t.TempDir()+"/missing")
+	c.gpuOnly = true
+	out := make([]byte, width*height*3/2)
+	if c.draw(out, scenes.DynamicGrid(1), nil, 0) || out[0] != 0 {
+		t.Fatal("unexpected CPU output")
+	}
+}
+
+func TestMultiSourceGrid(t *testing.T) {
 	c := newCompositor(t.Context(), "")
 	defer c.close()
 	sources := []*frame{
@@ -57,8 +66,8 @@ func TestMoreThanTwoSourcesUseDynamicCPUGrid(t *testing.T) {
 		{bytes.Repeat([]byte{183}, 24), 4, 4},
 	}
 	out := make([]byte, width*height*3/2)
-	if c.draw(out, scenes.Scene{}, sources, 0) {
-		t.Fatal("multi-participant CPU fallback was not reported")
+	if !c.draw(out, scenes.DynamicGrid(len(sources)), sources, 0) {
+		t.Fatal("ordinary CPU layout reported fallback")
 	}
 	for i, source := range sources {
 		if !bytes.Contains(out[:width*height], source.pixels[:1]) {
@@ -71,15 +80,55 @@ func BenchmarkBevy(b *testing.B) {
 	for _, scene := range scenes.Catalog {
 		b.Run(scene.ID, func(b *testing.B) {
 			c, src, out := bevyFixture(b)
-			if !c.draw(out, scene, src, 0) {
+			if !c.draw(out, scene.Resolve(2), src, 0) {
 				b.Fatal("GPU unavailable")
 			}
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				if !c.draw(out, scene, src, i) {
+				if !c.draw(out, scene.Resolve(2), src, i) {
 					b.Fatal("GPU failed")
 				}
 			}
 		})
+	}
+}
+
+func TestBevyMultiSource(t *testing.T) {
+	c, _, out := bevyFixture(t)
+	frames := make([]*frame, scenes.MaxSources)
+	for i := range frames {
+		side := 6
+		if i%2 == 1 {
+			side = 720
+		}
+		frames[i] = &frame{bytes.Repeat([]byte{byte(40 + i)}, side*side*3/2), side, side}
+	}
+	layout := scenes.DynamicGrid(len(frames))
+	layout.Effect = "sepia"
+	if !c.draw(out, layout, frames, 0) || out[width*height] != 106 || out[len(out)-1] != 148 {
+		t.Fatal("GPU effect failed")
+	}
+	for i, p := range layout.Panels {
+		if out[(p.Y+4)*width+p.X+4] != byte(40+i) {
+			t.Fatalf("missing source %d", i)
+		}
+	}
+}
+
+func BenchmarkBevyGrid18(b *testing.B) {
+	c, _, out := bevyFixture(b)
+	frames := make([]*frame, scenes.MaxSources)
+	for i := range frames {
+		frames[i] = &frame{bytes.Repeat([]byte{byte(40 + i)}, width*height*3/2), width, height}
+	}
+	layout := scenes.DynamicGrid(len(frames))
+	if !c.draw(out, layout, frames, 0) {
+		b.Fatal("GPU unavailable")
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if !c.draw(out, layout, frames, i) {
+			b.Fatal("GPU failed")
+		}
 	}
 }

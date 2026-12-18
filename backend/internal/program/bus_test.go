@@ -24,7 +24,7 @@ func TestRenderLifecycle(t *testing.T) {
 		go func() { done <- b.Run(run, broadcast.Job{RunID: "test"}, func() { close(ready) }) }()
 		var job *wire.Job
 		for tries := 0; tries < 500; tries++ {
-			job, _ = b.Poll(ctx, &wire.Worker{Id: "worker"})
+			job, _ = b.Poll(ctx, &wire.Worker{Protocol: 2, Id: "worker"})
 			if job.Id != "" {
 				break
 			}
@@ -33,7 +33,7 @@ func TestRenderLifecycle(t *testing.T) {
 		if job.Id == "" {
 			t.Fatal("worker never assigned")
 		}
-		other, _ := b.Poll(ctx, &wire.Worker{Id: "other"})
+		other, _ := b.Poll(ctx, &wire.Worker{Protocol: 2, Id: "other"})
 		if other.Id != "" {
 			t.Fatal("assigned twice")
 		}
@@ -84,7 +84,7 @@ func TestRendererHeartbeat(t *testing.T) {
 	if got := b.RendererStatus(); got != "unknown" {
 		t.Fatal(got)
 	}
-	if _, err := b.Poll(t.Context(), &wire.Worker{Id: "worker"}); err != nil {
+	if _, err := b.Poll(t.Context(), &wire.Worker{Protocol: 2, Id: "worker"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := b.RendererStatus(); got != "healthy" {
@@ -109,7 +109,7 @@ func TestAllowEmptyAndFailureCode(t *testing.T) {
 	go func() { done <- b.Run(ctx, broadcast.Job{RunID: "empty", AllowEmpty: true}, func() {}) }()
 	var job *wire.Job
 	for tries := 0; tries < 500; tries++ {
-		job, _ = b.Poll(ctx, &wire.Worker{Id: "worker"})
+		job, _ = b.Poll(ctx, &wire.Worker{Protocol: 2, Id: "worker"})
 		if job.Id != "" {
 			break
 		}
@@ -153,7 +153,7 @@ func TestParticipantsAndConfigure(t *testing.T) {
 	}
 
 	b.current = &session{id: "run", lease: "lease"}
-	job, err := b.Poll(t.Context(), &wire.Worker{Id: "worker"})
+	job, err := b.Poll(t.Context(), &wire.Worker{Protocol: 2, Id: "worker"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestParticipantsAndConfigure(t *testing.T) {
 	if configured.Scene != "inset" || configured.Revision != revision.Revision+1 || !maps.Equal(configured.Levels, map[string]int32{"host": 75, "guest-a": 0, "guest-b": 200}) {
 		t.Fatal("configuration not applied as a full snapshot", configured)
 	}
-	job, err = b.Poll(t.Context(), &wire.Worker{Id: "worker"})
+	job, err = b.Poll(t.Context(), &wire.Worker{Protocol: 2, Id: "worker"})
 	if err != nil {
 		t.Fatal(err)
 	}

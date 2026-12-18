@@ -11,31 +11,51 @@ mod gpu;
 use gpu::Gpu;
 
 const SIZE: usize = 1280 * 720 * 3 / 2;
-const MAX_INPUT: usize = 3840 * 2160 * 3 / 2;
+const MAX_INPUT: usize = 128 << 20;
+const SLOTS: usize = 18;
+const HEADER: usize = 16 + SLOTS * (16 + 32);
 
 #[repr(C)]
 #[derive(Resource, Clone, Copy, Pod, Zeroable, Default)]
 struct Layout {
-    // Frame number, panel count, protocol version, reserved.
+    // Frame number, panel count, protocol version, color effect.
     info: [u32; 4],
-    dimensions: [u32; 4],
-    panels: [[u32; 8]; 8],
+    dimensions: [[u32; 4]; SLOTS],
+    panels: [[u32; 8]; SLOTS],
     basis: [[f32; 4]; 3],
 }
 
 impl Layout {
-    fn lengths(&self) -> io::Result<[usize; 2]> {
-        if self.info[2] != 1 || self.info[1] > 8 {
+    fn lengths(&mut self) -> io::Result<[usize; SLOTS]> {
+        let count = self.info[1] as usize;
+        if self.info[2] != 2 || count > SLOTS || self.info[3] > 2 {
             return Err(io::Error::other("invalid layout"));
         }
-        let mut sizes = [0; 2];
-        for (i, size) in sizes.iter_mut().enumerate() {
-            let w = self.dimensions[2 * i] as usize;
-            let h = self.dimensions[2 * i + 1] as usize;
+        for panel in &self.panels[..count] {
+            if panel[4] as usize >= SLOTS
+                || panel[5] > 1
+                || panel[2] == 0
+                || panel[3] == 0
+                || panel[0].saturating_add(panel[2]) > 1280
+                || panel[1].saturating_add(panel[3]) > 720
+            {
+                return Err(io::Error::other("invalid panel"));
+            }
+        }
+        let mut sizes = [0; SLOTS];
+        let mut offset = 0;
+        for (dim, size) in self.dimensions.iter_mut().zip(&mut sizes) {
+            let w = dim[0] as usize;
+            let h = dim[1] as usize;
             if w > 3840 || h > 2160 || !(w | h).is_multiple_of(2) || (w == 0) != (h == 0) {
                 return Err(io::Error::other("invalid I420 dimensions"));
             }
             *size = w * h * 3 / 2;
+            dim[2] = offset as u32;
+            offset += size.next_multiple_of(4);
+            if offset > MAX_INPUT {
+                return Err(io::Error::other("oversized input buffer"));
+            }
         }
         Ok(sizes)
     }
@@ -49,7 +69,7 @@ struct Orbit {
 
 #[derive(Resource, Default)]
 struct Video {
-    sources: [Vec<u8>; 2],
+    sources: Vec<u8>,
     output: Vec<u8>,
     error: Option<String>,
 }
@@ -87,12 +107,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if frame == 130 {
                 break;
             }
-            layout.info = [frame, 2, 1, 0];
-            layout.dimensions = [1280, 720, 1280, 720];
+            layout.info = [frame, 2, 2, 0];
+            layout.dimensions[..2].fill([1280, 720, 0, 0]);
             layout.panels[0] = [0, 0, 720, 720, 0, 1, 0, 0];
             layout.panels[1] = [740, 90, 500, 540, 1, 0, 0, 0];
         } else {
-            let header = &mut bytemuck::bytes_of_mut(&mut layout)[..288];
+            let header = &mut bytemuck::bytes_of_mut(&mut layout)[..HEADER];
             if input.read(&mut header[..1])? == 0 {
                 break;
             }
@@ -100,11 +120,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         let lengths = layout.lengths()?;
         let mut video = app.world_mut().resource_mut::<Video>();
+        let total = lengths.iter().map(|n| n.next_multiple_of(4)).sum();
+        video.sources.resize(total, 0);
         for (i, n) in lengths.into_iter().enumerate() {
-            let src = &mut video.sources[i];
-            src.resize(n.next_multiple_of(4), if i == 0 { 86 } else { 192 });
-            if !benchmark {
-                input.read_exact(&mut src[..n])?;
+            if n == 0 {
+                continue;
+            }
+            let start = layout.dimensions[i][2] as usize;
+            let src = &mut video.sources[start..start + n];
+            if benchmark {
+                src.fill(if i == 0 { 86 } else { 192 })
+            } else {
+                input.read_exact(src)?;
             }
         }
         *app.world_mut().resource_mut::<Layout>() = layout;
@@ -142,14 +169,25 @@ mod tests {
     #[test]
     fn input_limits() {
         let mut layout = Layout {
-            info: [0, 2, 1, 0],
-            dimensions: [640, 480, 0, 0],
+            info: [0, 0, 2, 0],
             ..Default::default()
         };
-        assert_eq!(layout.lengths().unwrap(), [460800, 0]);
-        layout.dimensions[0] = 641;
+        layout.dimensions[0] = [640, 480, 0, 0];
+        layout.dimensions[1] = [2, 2, 0, 0];
+        assert_eq!(layout.lengths().unwrap()[..2], [460800, 6]);
+        assert_eq!(layout.dimensions[2][2], 460808);
+        layout.dimensions[0][0] = 641;
         assert!(layout.lengths().is_err());
-        layout.dimensions[0] = u32::MAX;
+        layout.dimensions.fill([3840, 2160, 0, 0]);
         assert!(layout.lengths().is_err());
+        layout.dimensions.fill([1280, 720, 0, 0]);
+        layout.info[1] = 18;
+        layout.panels.fill([0, 0, 100, 100, 17, 0, 0, 0]);
+        assert!(layout.lengths().is_ok());
+        layout.panels[0][4] = 18;
+        assert!(layout.lengths().is_err());
+        layout.info[2] = 1;
+        assert!(layout.lengths().is_err());
+        assert_eq!(std::mem::offset_of!(Layout, basis), HEADER);
     }
 }

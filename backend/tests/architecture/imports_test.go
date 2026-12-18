@@ -17,6 +17,10 @@ func allowed(pkg, dep string) bool {
 		return true
 	}
 	dep = strings.TrimPrefix(dep, project)
+	// Shared value type only. No dependency on membership or transport.
+	if dep == "internal/video" {
+		return pkg == "internal/rtc" || pkg == "internal/render" || pkg == "internal/program" || pkg == "internal/studio"
+	}
 	switch pkg {
 	case "cmd/radio":
 		return dep == "internal/radio"
@@ -45,6 +49,11 @@ func allowed(pkg, dep string) bool {
 }
 
 func TestModuleBoundaries(t *testing.T) {
+	for _, module := range []string{"internal/render", "internal/rtc", "internal/program", "internal/video"} {
+		if allowed(module, project+"internal/room") || allowed("internal/video", project+module) {
+			t.Fatal("video contract must remain independent", module)
+		}
+	}
 	if allowed("internal/broadcast", project+"internal/chat") || allowed("internal/chat", project+"internal/broadcast") || allowed("internal/room", project+"internal/studio") || allowed("internal/room", project+"internal/program") {
 		t.Fatal("forbidden dependency accepted")
 	}

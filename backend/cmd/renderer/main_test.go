@@ -13,6 +13,7 @@ func TestFailureCode(t *testing.T) {
 	}{
 		{errors.New("host media missing"), "host_media_missing"},
 		{errors.New("join studio: unavailable"), "livekit_failed"},
+		{errors.New("gpu_failed"), "gpu_failed"},
 		{errors.New("input_lost"), "input_lost"},
 		{errors.New("encoder overload"), "encoder_failed"},
 		{context.Canceled, "renderer_disconnected"},

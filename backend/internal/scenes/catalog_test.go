@@ -32,3 +32,27 @@ func TestDynamicGridEmpty(t *testing.T) {
 		t.Fatal("empty grid has panels")
 	}
 }
+
+func TestAdaptiveLayouts(t *testing.T) {
+	for _, scene := range Catalog {
+		if scene.Layout == "" {
+			continue
+		}
+		for n := 1; n <= MaxSources; n++ {
+			panels := scene.Resolve(n).Panels
+			if len(panels) != n {
+				t.Fatal(scene.ID, n)
+			}
+			for i, p := range panels {
+				if p.Source != i || p.X < 0 || p.Y < 0 || p.Width < 2 || p.Height < 2 || p.X+p.Width > 1280 || p.Y+p.Height > 720 || (p.X|p.Y|p.Width|p.Height)%2 != 0 {
+					t.Fatal(scene.ID, n, p)
+				}
+				for _, q := range panels[:i] {
+					if p.X < q.X+q.Width && p.X+p.Width > q.X && p.Y < q.Y+q.Height && p.Y+p.Height > q.Y {
+						t.Fatal("overlap", scene.ID, n, p, q)
+					}
+				}
+			}
+		}
+	}
+}

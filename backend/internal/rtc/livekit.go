@@ -9,6 +9,7 @@ import (
 
 	"github.com/livekit/protocol/auth"
 	"github.com/livekit/protocol/livekit"
+	"github.com/shanth1/podcaster/station/internal/video"
 	"github.com/twitchtv/twirp"
 )
 
@@ -70,7 +71,41 @@ func (b *Bridge) Token(call, identity, role string) (string, error) {
 	grant.SetCanPublish(publish)
 	grant.SetCanPublishData(false)
 	if publish {
-		grant.SetCanPublishSources([]livekit.TrackSource{livekit.TrackSource_CAMERA, livekit.TrackSource_MICROPHONE})
+		grant.SetCanPublishSources([]livekit.TrackSource{livekit.TrackSource_CAMERA, livekit.TrackSource_MICROPHONE, livekit.TrackSource_SCREEN_SHARE})
 	}
 	return auth.NewAccessToken(b.key, b.secret).SetIdentity(identity).SetVideoGrant(grant).SetValidFor(2 * time.Minute).ToJWT()
+}
+
+// Publishers reports actual media presence, independently of browser tabs
+// and invitation state. A microphone-only participant keeps a camera slot.
+func (b *Bridge) Publishers(call string) ([]video.Source, error) {
+	ctx, err := b.admin(call)
+	if err != nil {
+		return nil, err
+	}
+	list, err := b.rooms.ListParticipants(ctx, &livekit.ListParticipantsRequest{Room: "call-" + call})
+	var rpcErr twirp.Error
+	if errors.As(err, &rpcErr) && rpcErr.Code() == twirp.NotFound {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var present []video.Source
+	for _, p := range list.Participants {
+		if p.State != livekit.ParticipantInfo_ACTIVE {
+			continue
+		}
+		for _, track := range p.Tracks {
+			switch track.Source {
+			case livekit.TrackSource_CAMERA, livekit.TrackSource_MICROPHONE:
+				present = append(present, video.Camera(p.Identity))
+			case livekit.TrackSource_SCREEN_SHARE:
+				if !track.Muted {
+					present = append(present, video.Screen(p.Identity))
+				}
+			}
+		}
+	}
+	return present, nil
 }

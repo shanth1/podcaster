@@ -76,6 +76,9 @@ def provision(web, rtc, gateway='caddy'):
 def compose(release, *args):
     filename = 'external.yaml' if configuration().get('GATEWAY') == 'external' else 'server.yaml'
     env = dict(os.environ, RELEASE=release.name, RECORDINGS_HOST_DIR=str(SHARED / 'recordings'))
+    if filename == 'external.yaml':
+        # A rollback may target a release packaged without a renderer image.
+        env['SERVER_RENDER'] = '1' if (release / 'server-render').exists() else '0'
     sp.run(['docker', 'compose', '-p', 'podcaster', '--env-file', str(ENV),
             '-f', str(release / 'infrastructure' / filename), *args], check=True, env=env)
 
@@ -156,6 +159,17 @@ def install(commit, upload, gateway):
                     image = stage / 'web.tar'
                     sp.run(['docker', 'load', '-i', str(image)], check=True)
                     image.unlink()
+                    renderer = stage / 'render.tar'
+                    if renderer.exists():
+                        sp.run(['docker', 'load', '-i', str(renderer)], check=True)
+                        renderer.unlink()
+                        (stage / 'server-render').touch()
+                    if release.exists():
+                        marker = release / 'server-render'
+                        if (stage / 'server-render').exists():
+                            marker.touch()
+                        else:
+                            marker.unlink(missing_ok=True)
                 if not release.exists():
                     stage.rename(release)
     finally:
@@ -167,7 +181,10 @@ def activate(release, build):
     settings = configuration()
     rtc = 'https://' + settings['RTC_DOMAIN'] + '/'
     url = 'https://' + settings['WEB_DOMAIN']
-    scale = 'render=0' if settings.get('RENDER_SIGNAL_URL') else 'render=1'
+    enabled = settings.get('SERVER_RENDER', '0' if settings.get('RENDER_SIGNAL_URL') else '1')
+    if enabled not in ('0', '1'):
+        raise ValueError('SERVER_RENDER must be 0 or 1')
+    scale = 'render=' + enabled
     previous = CURRENT.resolve(strict=True) if CURRENT.exists() else None
     compose(release, 'config', '--quiet')
     if build:
@@ -217,7 +234,8 @@ def run(action, *args):
     if action == 'profile':
         profile = {'gateway': gateway}
         if gateway == 'external':
-            profile.update(platform=platform(), site=settings.get('STATION_SITE', 'default'))
+            profile.update(platform=platform(), site=settings.get('STATION_SITE', 'default'),
+                           server_render=settings.get('SERVER_RENDER') == '1')
         print(json.dumps(profile))
     elif action == 'activate':
         pending = BASE / 'pending'
