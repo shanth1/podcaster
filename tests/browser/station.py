@@ -377,7 +377,8 @@ def exercise(browser):
     print("Second Studio tab stays a control panel without replacing host media", flush=True)
     if os.getenv("STATION_EXPECT_ENCODER_FAILURE"):
         button(host, "Начать эфир").click()
-        expect(host.locator("[data-phase]")).to_contain_text("Сигнал потерян", timeout=25000)
+        expect(host.locator("[data-phase]")).to_have_attribute("data-phase", "failed", timeout=25000)
+        expect(host.locator("[data-phase]")).to_contain_text("Нет эфира")
         expect(viewer.locator("video")).to_have_count(0)
         playing(guest, 2)
         print("Encoder failure isolated from call", flush=True)
@@ -621,7 +622,7 @@ def exercise(browser):
     expect(host.locator("[data-phase]")).to_have_attribute("data-phase", "live")
     end_broadcast(host)
     for page in [viewer,host,guest]:
-        expect(page.locator("[data-phase]")).to_contain_text("Завершён")
+        expect(page.locator("[data-phase]")).to_contain_text("Нет эфира")
         expect(page.locator('[data-program]')).to_have_count(0)
         expect(page.locator(".chat")).to_have_count(0)
     expect(guest.locator('.tile')).to_have_count(1)
@@ -649,12 +650,12 @@ def exercise(browser):
     if viewer.locator("aside").count():
         expect(viewer.locator("aside")).not_to_contain_text("Есть звук!")
     end_broadcast(host)
-    expect(viewer.locator("[data-phase]")).to_contain_text("Завершён")
+    expect(viewer.locator("[data-phase]")).to_contain_text("Нет эфира")
     for cycle in range(2, int(os.getenv("STATION_CYCLES", "2"))):
         button(host, "Начать эфир").click()
         watch_video(viewer)
         end_broadcast(host)
-        expect(viewer.locator("[data-phase]")).to_contain_text("Завершён")
+        expect(viewer.locator("[data-phase]")).to_contain_text("Нет эфира")
         print(f"Broadcast {cycle + 1} OK", flush=True)
     host.evaluate("""() => {
         navigator.mediaDevices.getDisplayMedia = () => new Promise(resolve => {

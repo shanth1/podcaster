@@ -6,7 +6,7 @@ export function engineLabel(id: Engine) {
     case 'auto':
       return t('Авто', 'Auto');
     case 'gpu':
-      return 'GPU · Bevy';
+      return t('GPU воркера', 'Worker GPU');
     case 'server':
       return t('CPU сервера', 'Server CPU');
     case 'cpu':

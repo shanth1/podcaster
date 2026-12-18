@@ -23,6 +23,13 @@ class ExternalDeployment(unittest.TestCase):
         paths.start()
         self.addCleanup(paths.stop)
 
+    def test_render_default_is_independent_of_worker_url(self):
+        for settings in ({}, {'RENDER_SIGNAL_URL': 'wss://rtc.example.org'}):
+            self.assertTrue(remote.server_render(settings))
+            self.assertFalse(remote.server_render(dict(settings, SERVER_RENDER='0')))
+        with self.assertRaises(ValueError):
+            remote.server_render({'SERVER_RENDER': 'no'})
+
     def test_external_package_and_routes(self):
         # A tiny Git tree exercises the actual archive workflow without a Docker daemon.
         repo = self.root / 'repo'
@@ -48,14 +55,14 @@ class ExternalDeployment(unittest.TestCase):
             (Path(kwargs['cwd']) / filename).write_bytes(b'image')
 
         with tempfile.TemporaryFile() as output, patch.object(deploy.sp, 'run', side_effect=build):
-            deploy.package_external(tree, 'linux/amd64', 'default', output)
+            deploy.package_external(tree, 'linux/amd64', 'default', output, server_render=False)
             output.seek(0)
             with tarfile.open(fileobj=output) as archive:
                 self.assertIn('web.tar', archive.getnames())
                 self.assertFalse(any('private-source' in path for path in archive.getnames()))
                 self.assertNotIn('render.tar', archive.getnames())
         with tempfile.TemporaryFile() as output, patch.object(deploy.sp, 'run', side_effect=build):
-            deploy.package_external(tree, 'linux/amd64', 'default', output, server_render=True)
+            deploy.package_external(tree, 'linux/amd64', 'default', output)
             output.seek(0)
             with tarfile.open(fileobj=output) as archive:
                 self.assertIn('render.tar', archive.getnames())

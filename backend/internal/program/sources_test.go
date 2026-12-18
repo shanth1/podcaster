@@ -62,7 +62,7 @@ func TestSourceOwnershipAndOrder(t *testing.T) {
 }
 
 func TestWorkerSelection(t *testing.T) {
-	for mode, want := range map[string]string{"auto": "mac", "gpu": "mac", "cpu": "vps", "server": "vps"} {
+	for mode, want := range map[string]string{"auto": "mac", "gpu": "mac", "cpu": "mac", "server": "vps"} {
 		t.Run(mode, func(t *testing.T) {
 			b := New("", "", t.TempDir(), func() (string, error) { return "token", nil })
 			now := time.Now()
@@ -109,5 +109,47 @@ func TestWorkerSelection(t *testing.T) {
 				t.Fatal("lost worker hidden by idle worker")
 			}
 		})
+	}
+}
+
+func TestServerWithoutExternalWorker(t *testing.T) {
+	b := New("", "", t.TempDir(), func() (string, error) { return "token", nil })
+	now := time.Now()
+	b.now = func() time.Time { return now }
+	b.Poll(t.Context(), &wire.Worker{Protocol: 2, Id: "mac", Gpu: true})
+	now = now.Add(3 * time.Second)
+	server := &wire.Worker{Protocol: 2, Id: "vps", Server: true}
+	b.Poll(t.Context(), server)
+	if _, got := b.Renderers(); got != (Engines{Server: true}) {
+		t.Fatal(got)
+	}
+	for _, mode := range []string{"gpu", "cpu", "auto", "server"} {
+		m, _, _ := b.Snapshot()
+		m.Engine = mode
+		if !b.Configure(m) {
+			t.Fatal("preference blocked", mode)
+		}
+		if (b.RendererStatus() == "healthy") != (mode == "auto" || mode == "server") {
+			t.Fatal(mode)
+		}
+	}
+	b.current = &session{id: "run"}
+	if j, _ := b.Poll(t.Context(), server); j.Id != "run" || j.Engine != "server" {
+		t.Fatal(j)
+	}
+}
+
+func TestAutoTarget(t *testing.T) {
+	for e, want := range map[Engines]string{
+		{GPU: true, CPU: true, Server: true}: "gpu",
+		{CPU: true, Server: true}:            "server",
+		{CPU: true}:                          "cpu",
+	} {
+		if target := e.target("auto", false); target != want {
+			t.Fatal(e, target)
+		}
+		if target := e.target("auto", true); target != "gpu" {
+			t.Fatal("GPU-only scene routed to", target)
+		}
 	}
 }

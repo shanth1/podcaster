@@ -27,7 +27,7 @@ services:
     image: podcaster-render:${RELEASE:?set RELEASE}
     pull_policy: never
     deploy:
-      replicas: ${SERVER_RENDER:-0}
+      replicas: ${SERVER_RENDER:-1}
     environment:
       SERVER_WORKER: "1"
       WORKER_KEY: ${WORKER_KEY:?set WORKER_KEY}

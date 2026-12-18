@@ -1,3 +1,4 @@
+import { Icon } from './signaliki/icons';
 import type { Config } from './api';
 import { t } from './language';
 import { Action } from './signaliki/controls';
@@ -53,52 +54,6 @@ export function RecordingStatus({ state }: { state?: string }) {
   );
 }
 
-function failureMessage(code?: string) {
-  switch (code) {
-    case 'gpu_failed':
-      return t(
-        'Сбой GPU. Проверьте Bevy или выберите автоматический режим и повторите запуск.',
-        'GPU failed. Check Bevy or choose Auto and start again.'
-      );
-    case 'renderer_unavailable':
-    case 'renderer_disconnected':
-      return t(
-        'Воркер рендера отключён. Запустите его и начните эфир заново.',
-        'The renderer worker disconnected. Start it and begin a new broadcast.'
-      );
-    case 'host_media_missing':
-      return t(
-        'Нет входящего сигнала ведущего. Войдите в звонок с камерой или микрофоном либо выберите эфир без звонка.',
-        'No host input. Join with a camera or microphone, or choose a broadcast without a call.'
-      );
-    case 'livekit_failed':
-      return t(
-        'Рендерер не подключился к медиасерверу. Проверьте LiveKit и повторите.',
-        'The renderer could not connect to the media server. Check LiveKit and try again.'
-      );
-    case 'encoder_failed':
-      return t(
-        'Ошибка кодировщика. Проверьте FFmpeg на машине воркера.',
-        'Encoder failure. Check FFmpeg on the worker machine.'
-      );
-    case 'output_stalled':
-      return t(
-        'Выход программы перестал обновляться. Проверьте воркер и повторите запуск.',
-        'Program output stopped updating. Check the worker and restart the broadcast.'
-      );
-    case 'input_lost':
-      return t(
-        'Все источники пропали. Восстановите сигнал и начните эфир заново.',
-        'All inputs were lost. Restore the signal and begin a new broadcast.'
-      );
-    default:
-      return t(
-        'Проверьте подключение воркера и входящий сигнал.',
-        'Check the renderer and incoming media.'
-      );
-  }
-}
-
 export function Desk({
   station,
   config,
@@ -116,6 +71,11 @@ export function Desk({
   const previewActive = phase === 'preparing' || phase === 'ready';
   const outputActive = publicActive || previewActive;
   const stopping = phase === 'stopping';
+  const ready = desk?.renderer === 'healthy';
+  const launchBlocked = blocked || station.mixBusy || !ready;
+  const gpuOnly = config.scenes.find((s) => s.id === desk?.mix.scene)?.gpuOnly;
+  const canUseServer =
+    !gpuOnly && desk?.engines?.server && desk.mix.engine !== 'server';
   const writing = desk?.record === 'writing';
   const saving = desk?.record === 'saving';
   const programRun = live || phase === 'ready' ? run?.runId : undefined;
@@ -150,14 +110,14 @@ export function Desk({
         <div className="sl-meta strip">
           <Indicator
             state={
-              offline || !desk.renderer || desk.renderer === 'unknown'
+              offline || !desk.renderer
                 ? 'unknown'
                 : desk.renderer === 'healthy'
                   ? 'active'
                   : 'fault'
             }
             label={
-              offline || !desk.renderer || desk.renderer === 'unknown'
+              offline || !desk.renderer
                 ? t('Рендер · нет данных', 'Renderer · unknown')
                 : desk.renderer === 'healthy'
                   ? t('Рендер подключён', 'Renderer connected')
@@ -227,14 +187,39 @@ export function Desk({
           update={(mix) => execute(() => station.setMix(mix), 'mix')}
         />
       )}
-      {phase === 'failed' && <p role="alert">{failureMessage(run?.failure)}</p>}
-      {desk?.renderer === 'unavailable' && !offline && phase !== 'failed' && (
-        <p role="alert">
-          {t(
-            'Воркер не отвечает. Новый запуск недоступен; текущий эфир завершится с ошибкой, если выход не восстановится.',
-            'The worker is not responding. New starts are unavailable; the current broadcast will fail if output does not recover.'
+      {desk && !ready && !offline && !outputActive && !stopping && (
+        <div className="stack">
+          <p className="hint">
+            {gpuOnly && !desk.engines?.gpu
+              ? t(
+                  'Этой сцене нужен GPU. Выберите сцену с поддержкой CPU.',
+                  'This scene needs a GPU. Choose a CPU-compatible scene.'
+                )
+              : desk.engines?.server || desk.engines?.cpu || desk.engines?.gpu
+                ? t(
+                    'Выбранный режим недоступен. Смените режим рендера.',
+                    'Selected mode unavailable. Change the rendering mode.'
+                  )
+                : t(
+                    'Для запуска включите рендер на сервере или подключите внешний воркер. Настройки можно менять сейчас.',
+                    'Enable rendering on the server or connect an external worker to start. Settings are available now.'
+                  )}
+          </p>
+          {canUseServer && (
+            <Action
+              variant="secondary"
+              disabled={blocked || station.mixBusy}
+              onClick={() =>
+                execute(
+                  () => station.setMix({ ...desk.mix, engine: 'server' }),
+                  'mix'
+                )
+              }
+            >
+              {t('Выбрать CPU сервера', 'Use server CPU')}
+            </Action>
           )}
-        </p>
+        </div>
       )}
       <div className="controls broadcast">
         {publicActive ? (
@@ -248,7 +233,10 @@ export function Desk({
           </Action>
         ) : previewActive ? (
           <>
-            <Action disabled={blocked} onClick={() => execute(() => start())}>
+            <Action
+              disabled={launchBlocked}
+              onClick={() => execute(() => start())}
+            >
               {t('Начать эфир', 'Go live')}
             </Action>
             <Action
@@ -265,21 +253,21 @@ export function Desk({
         ) : (
           <>
             <Action
-              disabled={blocked || !canStart}
+              disabled={launchBlocked || !canStart}
               onClick={() => execute(() => start())}
             >
               {t('Начать эфир', 'Go live')}
             </Action>
             <Action
               variant="secondary"
-              disabled={blocked || !canStart}
+              disabled={launchBlocked || !canStart}
               onClick={() => execute(() => prepare())}
             >
               {t('Подготовить предпросмотр', 'Prepare preview')}
             </Action>
             <Action
               variant="secondary"
-              disabled={blocked}
+              disabled={launchBlocked}
               onClick={() => execute(() => start(true))}
             >
               {t('Эфир без звонка', 'Broadcast without call')}
@@ -299,7 +287,8 @@ export function Desk({
         )}
         {desk?.record === 'saved' && (
           <a href="/api/studio/file" download>
-            {t('Скачать запись ↓', 'Download recording ↓')}
+            {t('Скачать запись', 'Download recording')}
+            <Icon name="download" />
           </a>
         )}
       </div>

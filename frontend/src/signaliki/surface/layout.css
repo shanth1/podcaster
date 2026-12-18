@@ -89,3 +89,13 @@
     grid-template-areas: 'aside';
   }
 }
+
+.sl .sl-split-layout[data-fill='true'] {
+  flex: 1 0 auto;
+  align-items: stretch;
+  grid-auto-rows: minmax(0, 1fr);
+}
+.sl .sl-split-layout[data-fill='true'] > .sl-split-main {
+  display: flex;
+  flex-direction: column;
+}

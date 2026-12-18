@@ -1,3 +1,4 @@
+import { Icon } from '../../../signaliki/icons';
 import { t } from '../../shared/i18n';
 import { ModuleArt } from '../../entities/module';
 import { ActionLink } from '../../../signaliki/controls';
@@ -18,10 +19,10 @@ export function Lounge() {
           )}
         </p>
         <ActionLink href="#station">
-          {t('Перейти в эфир', 'Watch live')} ↗
+          {t('Перейти в эфир', 'Watch live')} <Icon name="open" />
         </ActionLink>
         <ActionLink variant="quiet" href="#podcasts">
-          {t('Открыть подкасты', 'Browse podcasts')} ↗
+          {t('Открыть подкасты', 'Browse podcasts')} <Icon name="open" />
         </ActionLink>
       </div>
     </>

@@ -1,4 +1,4 @@
-import { Action, Segments } from '../controls';
+import { IconAction, Segments } from '../controls';
 
 type Props = {
   english: boolean;
@@ -24,23 +24,17 @@ export function Toolbar({
   const lang = english ? 'en' : 'ru';
   return (
     <nav>
-      <Action
-        variant="quiet"
-        aria-label={labels.motion}
-        title={labels.motion}
+      <IconAction
+        icon={motion ? 'pause' : 'play'}
+        label={labels.motion}
         disabled={reduced}
         onClick={toggleMotion}
-      >
-        {motion ? 'Ⅱ' : '▷'}
-      </Action>
-      <Action
-        variant="quiet"
-        aria-label={labels.theme}
-        title={labels.theme}
+      />
+      <IconAction
+        icon={dark ? 'sun' : 'moon'}
+        label={labels.theme}
         onClick={toggleTheme}
-      >
-        {dark ? '☼' : '◐'}
-      </Action>
+      />
       <Segments
         compact
         label={labels.language}

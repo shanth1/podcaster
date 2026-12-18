@@ -29,6 +29,7 @@ export function Receiver({ ready, reset }: { ready: boolean; reset: () => void }
 | Группа | Компоненты | Контракт |
 | --- | --- | --- |
 | [surface](surface/index.ts) | Surface, Toolbar, useMediaQuery, Stack, Cluster, SplitLayout, MediaFrame, InlineNotice | Тема и разрешение движения приходят от приложения. Область `.sl` ограничивает стили. Акцент задаёт CSS-переменная `--accent` |
+| [icons](icons/index.ts) | Icon, IconName | Изображения для кнопок и ссылок из `@signaliki/ui/icons`. SVG наследует цвет и скрыт от диктора. Команда задаёт доступное имя |
 | [controls](controls/index.ts) | Action, ActionLink, Segments, RangeControl, DigitField, Field, SelectControl, IconAction | Команда и переход используют нативные элементы. Переключатель получает значение и варианты. Диапазон возвращает число. Поле цифр сохраняет ведущие нули |
 | [indicators](indicators/index.ts) | Indicator, SegmentMeter | Состояние и переводимая подпись, числовое значение от нуля до положительного максимума. Не вкладывайте интерактивные элементы в индикатор |
 | [station](station/index.ts) | Station, ModuleArt, StationModule, Dock, Layout | Схема на четыре отсека и список используют одни и те же имена, показания и выбранный отсек. Приложение задаёт их через names, data и selected. Для своей схемы доступны кнопка, рисунок и стык. Геометрию определяет владелец схемы. [Пример](../../../design/apps/home.md) |
@@ -37,4 +38,4 @@ export function Receiver({ ready, reset }: { ready: boolean; reset: () => void }
 
 Тексты, маршруты, сеть, права и состояние предметной области остаются в приложении. Приватные данные в графику не передавайте. Для разных продуктов задавайте акцент на контейнере с `data-signal`. При остановленном движении приборы отображают новое значение после ввода. Пример настройки тем и подписей доступен в [каталоге](../design-preview/pages/catalog/Catalog.tsx).
 
-`SplitLayout` с `hasAside` сохраняет обе панели в DOM. Свойство `compact` выбирает видимые панели на узком экране. `MediaFrame` принимает кадр, необязательный слой и подпись. Передавайте в `IconAction` переведённый `label` и ключ `icon`. Для полей передавайте `label`, `hint` и `error` из состояния формы.
+`SplitLayout` с `hasAside` сохраняет обе панели в DOM. Свойство `compact` выбирает видимые панели на узком экране. `MediaFrame` принимает кадр, необязательный слой и подпись. Свойство `fill` на `SplitLayout` и `MediaFrame` заполняет оставшуюся высоту во flex-колонке. По умолчанию кадр имеет пропорции 16:9. Передавайте в `IconAction` переведённый `label` и ключ `icon`. Для полей передавайте `label`, `hint` и `error` из состояния формы.

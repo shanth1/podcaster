@@ -32,3 +32,21 @@
   font-size: 14px;
   line-height: 1.45;
 }
+
+.sl .sl-media-frame[data-fill='true'] {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+}
+.sl .sl-media-frame[data-fill='true'] .sl-media-stage {
+  aspect-ratio: auto;
+  flex: 1 0 min(120px, 24dvh);
+}
+.sl .sl-media-frame[data-fill='true'] .sl-media-frame-slot {
+  position: absolute;
+  inset: 0;
+}
+
+.sl .sl-media-frame-slot > canvas {
+  background: var(--bg);
+}

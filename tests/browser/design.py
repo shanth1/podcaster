@@ -117,7 +117,7 @@ def check_preview(browser, width, height):
     expect(page.locator("#scene")).to_have_value("2")
     page.locator(".back").click()
     bridge = page.locator(".sl-module[data-signal=studio]")
-    expect(bridge).to_contain_text("1/2")
+    expect(bridge).to_contain_text("Гостей · 1")
     expect(bridge).to_contain_text("REC")
     capture("bridge")
     enter("arcade")

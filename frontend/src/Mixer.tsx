@@ -111,8 +111,9 @@ export function Mixer({
         </small>
       </div>
       <RenderSettings
+        config={config}
         desk={desk}
-        busy={busy || live}
+        busy={busy}
         update={update}
         live={live}
       />

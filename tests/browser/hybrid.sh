@@ -29,6 +29,7 @@ override=tests/browser/hybrid.yaml
 proxy=caddy
 if [ "${GATEWAY:-}" = external ]; then
   test "${SERVER_RENDER:-0}" = 0
+  export SERVER_RENDER=0
   base=infrastructure/external.yaml
   override=tests/browser/external.yaml
   proxy=nginx

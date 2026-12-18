@@ -5,12 +5,14 @@ export type MediaFrameProps = Omit<
   ComponentPropsWithoutRef<'figure'>,
   'children'
 > & {
+  fill?: boolean;
   frame: ReactNode;
   footer?: ReactNode;
   overlay?: ReactNode;
 };
 
 export function MediaFrame({
+  fill = false,
   frame,
   footer,
   overlay,
@@ -18,7 +20,11 @@ export function MediaFrame({
   ...props
 }: MediaFrameProps) {
   return (
-    <figure className={('sl-media-frame ' + className).trim()} {...props}>
+    <figure
+      data-fill={fill}
+      className={('sl-media-frame ' + className).trim()}
+      {...props}
+    >
       <div className="sl-media-stage">
         <div className="sl-media-frame-slot">{frame}</div>
         {overlay != null && <div className="sl-media-overlay">{overlay}</div>}

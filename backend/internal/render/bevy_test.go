@@ -132,3 +132,13 @@ func BenchmarkBevyGrid18(b *testing.B) {
 		}
 	}
 }
+
+func TestGPUOnlySceneCannotFallBack(t *testing.T) {
+	c := newCompositor(t.Context(), "")
+	defer c.close()
+	scene := scenes.DynamicGrid(1)
+	scene.GPUOnly = true
+	if c.draw(make([]byte, width*height*3/2), scene, nil, 0) {
+		t.Fatal("GPU-only scene drawn on CPU")
+	}
+}

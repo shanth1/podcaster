@@ -35,6 +35,52 @@ type Props = {
 };
 type Controller = ReturnType<typeof useCall>;
 
+function failureMessage(code?: string) {
+  switch (code) {
+    case 'gpu_failed':
+      return t(
+        'Сбой GPU. Выберите другой режим и повторите запуск.',
+        'GPU failed. Choose another mode and restart.'
+      );
+    case 'renderer_unavailable':
+    case 'renderer_disconnected':
+      return t(
+        'Рендер отключился. Проверьте режим и начните эфир заново.',
+        'Renderer disconnected. Check the mode and restart.'
+      );
+    case 'host_media_missing':
+      return t(
+        'Нет сигнала ведущего. Войдите в звонок или выберите «Эфир без звонка».',
+        'No host input. Join the call or choose “Broadcast without call”.'
+      );
+    case 'livekit_failed':
+      return t(
+        'Нет связи с медиасервером. Повторите запуск.',
+        'Media server unavailable. Try again.'
+      );
+    case 'encoder_failed':
+      return t(
+        'Ошибка кодирования видео. Проверьте рендер.',
+        'Encoding failed. Check the renderer.'
+      );
+    case 'output_stalled':
+      return t(
+        'Программа прервалась. Проверьте рендер и повторите запуск.',
+        'Program interrupted. Check rendering and restart.'
+      );
+    case 'input_lost':
+      return t(
+        'Все источники пропали. Восстановите сигнал и начните эфир заново.',
+        'All inputs were lost. Restore the signal and begin a new broadcast.'
+      );
+    default:
+      return t(
+        'Проверьте подключение воркера и входящий сигнал.',
+        'Check the renderer and incoming media.'
+      );
+  }
+}
+
 function GuestGate({ station }: Pick<Props, 'station'>) {
   const [pin, setPin] = useState('');
   const { busy, execute, login } = station;
@@ -198,6 +244,11 @@ export default function Call({ station, config, display }: Props) {
 
   return (
     <>
+      {station.recentFailure && (
+        <p className="program-error" role="alert">
+          {failureMessage(station.recentFailure)}
+        </p>
+      )}
       {host && (
         <div className="mobile-desk">
           <Segments
@@ -381,18 +432,20 @@ export default function Call({ station, config, display }: Props) {
                   />
                   {call.joined &&
                     (call.canShare ? (
-                      <Action
-                        variant="secondary"
+                      <IconAction
+                        icon={call.sharingScreen ? 'screenStop' : 'screenShare'}
+                        aria-pressed={call.sharingScreen}
+                        label={
+                          call.sharingScreen
+                            ? t('Остановить показ', 'Stop sharing')
+                            : t('Показать экран', 'Share screen')
+                        }
                         disabled={
                           call.busy ||
                           (!call.sharingScreen && call.phase !== 'connected')
                         }
                         onClick={call.toggleScreen}
-                      >
-                        {call.sharingScreen
-                          ? t('Остановить показ', 'Stop sharing')
-                          : t('Показать экран', 'Share screen')}
-                      </Action>
+                      />
                     ) : (
                       <small>
                         {t(

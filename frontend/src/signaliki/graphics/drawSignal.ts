@@ -25,7 +25,8 @@ export function drawSignal({
   ink,
   mark,
 }: Frame) {
-  const r = Math.min(height, width) * 0.35;
+  // Leave room for the orbit on portrait screens.
+  const r = Math.min(height * 0.35, width * (shape === 'planet' ? 0.29 : 0.35));
   ctx.clearRect(0, 0, width, height);
   if (shape === 'planet') {
     for (let row = -16; row <= 16; row++) {

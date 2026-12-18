@@ -146,13 +146,17 @@ type failingEngine struct{ err error }
 func (f failingEngine) Run(context.Context, broadcast.Job, func()) error { return f.err }
 
 func TestFailureCode(t *testing.T) {
-	svc := broadcast.New(memory.New([]string{"a"}), failingEngine{errors.New("host_media_missing")})
-	defer svc.Close()
-	if _, err := svc.Start("a", "orbit", "start"); err != nil {
-		t.Fatal(err)
-	}
-	if st := waitPhase(t, svc, broadcast.Failed); st.Failure != "host_media_missing" {
-		t.Fatal(st)
+	for input, want := range map[string]string{"host_media_missing": "host_media_missing", "gpu_failed": "gpu_failed", "private error": "worker_failed"} {
+		t.Run(input, func(t *testing.T) {
+			svc := broadcast.New(memory.New([]string{"a"}), failingEngine{errors.New(input)})
+			defer svc.Close()
+			if _, err := svc.Start("a", "orbit", "start"); err != nil {
+				t.Fatal(err)
+			}
+			if st := waitPhase(t, svc, broadcast.Failed); st.Failure != want {
+				t.Fatal(st)
+			}
+		})
 	}
 }
 

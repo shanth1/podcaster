@@ -128,8 +128,8 @@ function Receiver() {
   );
 }
 
-type Lamps = { levels?: readonly number[]; recording?: boolean };
-function Bridge({ levels = [], recording = false }: Lamps) {
+type Lamps = { guests?: number; recording?: boolean };
+function Bridge({ guests = 0, recording = false }: Lamps) {
   return (
     <>
       <path d="M-22 36h44v26h-44Z" fill={bg} />
@@ -149,17 +149,15 @@ function Bridge({ levels = [], recording = false }: Lamps) {
         stroke={accent}
       />
       <path d="M-49-16H38l10 8v24h-97Z" fill={bg} />
-      {levels.map((gain, i) => (
-        <g key={i} transform={`translate(${i ? 5 : -44} -10)`}>
-          <rect width="38" height="19" stroke={edge} />
-          {Array.from({ length: 8 }, (_, k) => (
-            <path
-              key={k}
-              d={`M${3 + k * 4.5} 3v13`}
-              stroke={k < Math.ceil(gain / 25) ? accent : 'var(--line)'}
-              strokeWidth="3"
-            />
-          ))}
+      {Array.from({ length: 8 }, (_, i) => (
+        <g
+          key={i}
+          transform={`translate(${-35 + (i % 4) * 23} ${i < 4 ? -8 : 5})`}
+          stroke={i < guests ? accent : edge}
+          opacity={i < guests ? 1 : 0.45}
+        >
+          <circle r="3" cy="-2" fill={i < guests ? accent : bg} />
+          <path d="M-6 5q6-7 12 0" strokeWidth="2" />
         </g>
       ))}
     </>
@@ -201,7 +199,7 @@ const details = {
 };
 export const ModuleArt = memo(function ModuleArt({
   project,
-  levels,
+  guests,
   recording,
 }: Lamps & {
   project: Module;
@@ -234,7 +232,7 @@ export const ModuleArt = memo(function ModuleArt({
         </pattern>
       </defs>
       <Barrel texture={`url(#${pattern})`} />
-      <Detail levels={levels} recording={recording} />
+      <Detail guests={guests} recording={recording} />
     </svg>
   );
 });

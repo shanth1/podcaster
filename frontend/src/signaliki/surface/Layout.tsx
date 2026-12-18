@@ -48,6 +48,7 @@ export type SplitLayoutProps = Omit<
   ComponentPropsWithoutRef<'div'>,
   'children'
 > & {
+  fill?: boolean;
   main: ReactNode;
   aside?: ReactNode;
   hasAside: boolean;
@@ -56,6 +57,7 @@ export type SplitLayoutProps = Omit<
 };
 
 export function SplitLayout({
+  fill = false,
   main,
   aside,
   hasAside,
@@ -67,6 +69,7 @@ export function SplitLayout({
   return (
     <div
       className={('sl-split-layout ' + className).trim()}
+      data-fill={fill}
       data-aside={hasAside}
       data-compact={hasAside ? compact : 'main'}
       data-gap={gap}

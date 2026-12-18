@@ -1,3 +1,4 @@
+import { Icon } from './signaliki/icons';
 import { useState, useEffect, type ReactNode } from 'react';
 import { t, changeLanguage, useLanguage } from './language';
 import { ActionLink } from './signaliki/controls';
@@ -30,12 +31,15 @@ export function Shell({ backTo, tag, title, dense = false, children }: Props) {
   const name = t('сигналики', 'signaliki');
   useEffect(() => {
     if (title) document.title = title;
+    const root = document.documentElement;
+    const background = getComputedStyle(
+      document.querySelector('.sl-shell')!
+    ).backgroundColor;
+    root.style.backgroundColor = background;
+    root.style.colorScheme = theme;
     document
       .querySelector('meta[name=theme-color]')
-      ?.setAttribute(
-        'content',
-        getComputedStyle(document.querySelector('.sl')!).backgroundColor
-      );
+      ?.setAttribute('content', background);
   }, [theme, title]);
   return (
     <Surface className="sl-shell" theme={theme} motion={motion}>
@@ -45,7 +49,8 @@ export function Shell({ backTo, tag, title, dense = false, children }: Props) {
           <strong className="sl-word">{name}</strong>
         ) : (
           <ActionLink variant="quiet" href={backTo}>
-            ← {t('Модули', 'Modules')}
+            <Icon name="back" />
+            {t('Модули', 'Modules')}
           </ActionLink>
         )}
         <span className="sl-meta sl-tag">{tag}</span>

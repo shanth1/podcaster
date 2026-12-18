@@ -12,6 +12,7 @@
 }
 .sl-shell {
   min-height: 100svh;
+  min-height: 100dvh;
   padding-inline: var(--gap);
   display: flex;
   flex-direction: column;
@@ -43,8 +44,8 @@
   margin-left: auto;
   gap: 2px;
 }
-.sl-shell header nav > .sl-quiet {
-  font: 22px system-ui;
+.sl-shell header nav > .sl-icon-action {
+  border-color: transparent;
 }
 .sl-shell p {
   color: var(--muted);

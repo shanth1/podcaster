@@ -1,3 +1,4 @@
+import { Icon } from './signaliki/icons';
 import { lazy, useEffect } from 'react';
 import { host, names, role, viewer } from './roles';
 import { Chat } from './Chat';
@@ -51,23 +52,11 @@ export default function Room(display: Display) {
           <div className="status">
             <span role="status" data-phase={offline ? 'unknown' : phase}>
               <Indicator
-                state={
-                  offline || !phase
-                    ? 'unknown'
-                    : live
-                      ? 'active'
-                      : phase === 'failed'
-                        ? 'fault'
-                        : 'idle'
-                }
+                state={offline || !phase ? 'unknown' : live ? 'active' : 'idle'}
                 label={
                   offline
                     ? t('Переподключение', 'Reconnecting')
-                    : phaseName(
-                        viewer && (phase === 'preparing' || phase === 'ready')
-                          ? 'idle'
-                          : phase
-                      )
+                    : phaseName(phase, host)
                 }
               />
             </span>
@@ -83,7 +72,8 @@ export default function Room(display: Display) {
                 rel="noopener"
                 variant="quiet"
               >
-                {t('Открыть как зритель ↗', 'Open viewer ↗')}
+                {t('Открыть как зритель', 'Open viewer')}
+                <Icon name="open" />
               </ActionLink>
             )}
           </div>
@@ -138,44 +128,31 @@ export default function Room(display: Display) {
         </div>
       ) : viewer ? (
         <SplitLayout
-          className="workspace"
+          className="workspace watch"
+          fill
           hasAside={!!chat}
           main={
-            <section className="stack">
-              <MediaFrame
-                className="screen"
-                frame={
-                  live && run?.runId ? (
-                    <Program key={run.runId} run={run.runId} />
-                  ) : (
-                    <SignalField shape="planet" {...display} />
-                  )
-                }
-              />
-              {!live && (
-                <h2>
-                  {offline || !phase
+            <MediaFrame
+              fill
+              className="screen"
+              footer={
+                !live
+                  ? offline || !phase
                     ? t('Проверяем состояние эфира', 'Checking stream status')
-                    : phase === 'ended'
-                      ? t('Эфир завершён', 'Broadcast ended')
-                      : phase === 'idle' ||
-                          phase === 'preparing' ||
-                          phase === 'ready'
-                        ? t('Эфир ещё не начался', 'Waiting for the host')
-                        : phaseName(phase)}
-                </h2>
-              )}
-              {(phase === 'idle' ||
-                phase === 'preparing' ||
-                phase === 'ready') && (
-                <p>
-                  {t(
-                    'Видео появится автоматически',
-                    'Playback starts automatically'
-                  )}
-                </p>
-              )}
-            </section>
+                    : t(
+                        'Когда начнётся эфир, видео появится автоматически.',
+                        'Playback starts automatically when the stream goes live.'
+                      )
+                  : undefined
+              }
+              frame={
+                live && run?.runId ? (
+                  <Program key={run.runId} run={run.runId} />
+                ) : (
+                  <SignalField shape="planet" {...display} />
+                )
+              }
+            />
           }
           aside={chat && <Chat key={chat} run={chat} />}
         />

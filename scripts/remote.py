@@ -25,6 +25,13 @@ def configuration():
                 if '=' in line and not line.startswith('#'))
 
 
+def server_render(settings):
+    enabled = settings.get('SERVER_RENDER', '1')
+    if enabled not in ('0', '1'):
+        raise ValueError('SERVER_RENDER must be 0 or 1')
+    return enabled == '1'
+
+
 def validate_domains(web, rtc):
     for domain in (web, rtc):
         if not re.fullmatch(r'([a-zA-Z0-9][a-zA-Z0-9-]*\.)+[a-zA-Z]{2,63}', domain):
@@ -181,10 +188,7 @@ def activate(release, build):
     settings = configuration()
     rtc = 'https://' + settings['RTC_DOMAIN'] + '/'
     url = 'https://' + settings['WEB_DOMAIN']
-    enabled = settings.get('SERVER_RENDER', '0' if settings.get('RENDER_SIGNAL_URL') else '1')
-    if enabled not in ('0', '1'):
-        raise ValueError('SERVER_RENDER must be 0 or 1')
-    scale = 'render=' + enabled
+    scale = 'render=' + ('1' if server_render(settings) else '0')
     previous = CURRENT.resolve(strict=True) if CURRENT.exists() else None
     compose(release, 'config', '--quiet')
     if build:
@@ -235,7 +239,7 @@ def run(action, *args):
         profile = {'gateway': gateway}
         if gateway == 'external':
             profile.update(platform=platform(), site=settings.get('STATION_SITE', 'default'),
-                           server_render=settings.get('SERVER_RENDER') == '1')
+                           server_render=server_render(settings))
         print(json.dumps(profile))
     elif action == 'activate':
         pending = BASE / 'pending'

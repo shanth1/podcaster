@@ -19,7 +19,15 @@
   border-color: var(--signal-ink);
   color: var(--signal-ink);
 }
-.sl .sl-icon-action svg {
+.sl .sl-icon {
   display: block;
   flex: none;
+}
+
+.sl :is(button, a):has(> .sl-icon) {
+  gap: 5px;
+}
+.sl :is(button, a):not(.sl-icon-action) > .sl-icon {
+  width: 1em;
+  height: 1em;
 }

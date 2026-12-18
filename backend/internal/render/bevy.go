@@ -79,7 +79,7 @@ func (c *compositor) draw(dst []byte, scene scenes.Scene, sources []*frame, n in
 		c.failed = true
 		log.Printf("Bevy stopped: %v", err)
 	}
-	if c.gpuOnly {
+	if c.gpuOnly || scene.GPUOnly {
 		return false
 	}
 	paint(dst, scene, sources, n)

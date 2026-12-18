@@ -41,7 +41,7 @@ type Props = {
       state: IndicatorState;
       status: string;
       indicators?: React.ReactNode;
-      levels?: readonly number[];
+      guests?: number;
       recording?: boolean;
     }
   >;
@@ -64,7 +64,7 @@ export function Station({ names, selected, select, list, data }: Props) {
     >
       <ModuleArt
         project={id}
-        levels={data[id].levels}
+        guests={data[id].guests}
         recording={data[id].recording}
       />
     </StationModule>

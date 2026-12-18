@@ -1,3 +1,4 @@
+import { Icon } from '../../signaliki/icons';
 import { useState } from 'react';
 import { useRoute } from './useRoute';
 import { t, useLanguage, changeLanguage } from '../shared/i18n';
@@ -49,7 +50,8 @@ export function Preview() {
       <header>
         {route ? (
           <ActionLink variant="quiet" className="back" href="#">
-            ← {t('Модули', 'Modules')}
+            <Icon name="back" />
+            {t('Модули', 'Modules')}
           </ActionLink>
         ) : (
           <strong className="sl-word">{t('сигналики', 'signaliki')}</strong>

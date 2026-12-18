@@ -24,11 +24,15 @@ def review(browser, width, height):
     requests = []
     config = dict(room=site["room"], access=True, authorized=False,
                   scenes=[dict(id="grid", name="Дуэт", en="Grid"),
-                          dict(id="cube", name="Орбита", en="Orbit")])
+                          dict(id="cube", name="Орбита", en="Orbit"),
+                          dict(id="gpu-only", name="Свет", en="Light", gpuOnly=True)])
     mix = dict(scene="grid", engine="auto", effect="", actual="", sources=[dict(owner="host",kind="camera"),dict(owner="guest-test",kind="screen")], revision=1, applied=1, levels={"host":100,"guest-test":95})
     sharing = dict(call=dict(id='1',revision=1,invitations=[],guests=[],capacity=8), viewers=dict(mode='code',revision=1,sessions=0))
     desk = dict(mix=mix, viewers=0, record="", call="1", renderer="healthy", sharing=sharing)
     desk['layouts'] = {name:[dict(Source=i,X=i*640,Y=0,Width=640,Height=720,Cube=name=='cube' and i==0) for i in range(2)] for name in ['grid','cube']}
+    desk['engines'] = dict(cpu=False, gpu=False, server=True)
+    run = dict(phase="idle")
+    messages = []
     offline = False
     stale = None
     offer = dict(id='test',code="test-code", pin="12345678", expires="2099-01-01T00:00:00Z")
@@ -51,9 +55,9 @@ def review(browser, width, height):
                 return route.fulfill(json=stale)
             return route.fulfill(json=desk)
         if path.endswith("/broadcast"):
-            return route.fulfill(json=dict(phase="idle"))
+            return route.fulfill(json=run)
         if path.endswith("/messages") and site["chat"]:
-            return route.fulfill(json=[])
+            return route.fulfill(json=messages)
         if path == "/api/studio/source":
             return route.fulfill(json=dict(active=False, owned=False, joined=False))
         if path == "/api/studio/sharing":
@@ -80,6 +84,9 @@ def review(browser, width, height):
             if route.request.post_data_json["revision"] != mix["revision"]:
                 return route.fulfill(status=409, json={"error": "invalid_mix"})
             mix.update(route.request.post_data_json)
+            engines = desk['engines']
+            online = any(engines.values()) if mix['engine'] == 'auto' else engines[mix['engine']]
+            desk['renderer'] = 'healthy' if online else 'unavailable'
             mix["revision"] += 1
             return route.fulfill(json=desk)
         errors.append(path)
@@ -111,14 +118,16 @@ def review(browser, width, height):
 
     page.goto(url)
     expect(page.locator(".sl-module")).to_have_count(4)
-    expect(page.locator(".sl-module[data-signal=station]")).to_contain_text("В ожидании")
+    expect(page.locator(".sl-module[data-signal=station]")).to_contain_text("Нет эфира")
     assert "/api/desk" not in requests
     capture("home")
+    assert page.evaluate("""() => getComputedStyle(document.documentElement).overscrollBehavior === "none"
+        && getComputedStyle(document.documentElement).backgroundColor === getComputedStyle(document.querySelector(".sl-shell")).backgroundColor""")
     if width == 320:
         expect(page.locator("nav button").first).to_be_disabled()
     else:
         button("Остановить движение").click()
-    button("☰ Список").click()
+    button("Список").click()
     page.locator(".sl-module[data-signal=arcade]").press("Space")
     expect(page.locator(".readout a")).to_have_count(0)
     expect(button("Недоступно")).to_be_disabled()
@@ -154,6 +163,20 @@ def review(browser, width, height):
     expect(page.locator(".screen")).to_be_visible()
     expect(page.locator("aside")).to_have_count(0)
     capture("watch")
+    assert page.evaluate("document.documentElement.scrollHeight <= innerHeight+1"), width
+    if site["chat"]:
+        run.update(phase="starting", runId="sample")
+        chat = page.locator('.chat')
+        expect(chat).to_be_visible()
+        height_empty = chat.bounding_box()['height']
+        assert height_empty >= 250
+        messages.extend(dict(id=i, role="viewer", text="test "*30) for i in range(24))
+        expect(chat.locator('b')).to_have_count(24)
+        assert chat.bounding_box()['height'] == height_empty, (width, height_empty, chat.bounding_box())
+        assert page.locator('.messages').evaluate('el=>el.scrollHeight>el.clientHeight')
+        run.update(phase="failed", failure="gpu_failed")
+        expect(chat).to_have_count(0)
+        expect(page.locator('[data-phase]')).to_contain_text("Нет эфира")
     page.locator("header a").click()
     enter("studio", "/studio")
     expect(page.get_by_placeholder("Ключ студии")).to_be_visible()
@@ -183,6 +206,40 @@ def review(browser, width, height):
     guest = page.get_by_role("slider", name="Усиление в программе · Гость")
     expect(guest).to_be_enabled()
     capture("studio")
+    expect(page.get_by_role('alert')).to_have_count(0)
+    if width == 1280:
+        desk.update(renderer='unavailable', engines=dict(server=False,cpu=False,gpu=False))
+        start = button('Эфир без звонка')
+        expect(start).to_be_disabled()
+        page.locator('.render-settings summary').click()
+        mode = page.locator('.render-settings select')
+        expect(mode).to_be_enabled()
+        mode.select_option('gpu')
+        expect(mode).to_have_value('gpu')
+        expect(guest).to_be_enabled()
+        desk['engines']['server'] = True
+        button('Выбрать CPU сервера').click()
+        expect(mode).to_have_value('server')
+        expect(start).to_be_enabled()
+        desk['engines'].update(gpu=True,cpu=True)
+        expect(mode.locator('[value=gpu]')).not_to_contain_text('нет связи')
+        page.locator('.scene-open').click()
+        expect(page.locator('[data-scene=gpu-only]')).to_be_disabled()
+        page.keyboard.press('Escape')
+        mode.select_option('auto')
+        expect(mode).to_have_value('auto')
+        page.locator('.scene-open').click()
+        expect(page.locator('[data-scene=gpu-only]')).to_be_enabled()
+        page.keyboard.press('Escape')
+        page.locator('.render-settings summary').click()
+        run.update(phase='idle')
+        expect(page.locator('[data-phase]')).to_have_attribute('data-phase','idle')
+        run.update(phase='failed', failure='gpu_failed', runId='second')
+        expect(page.get_by_role('alert')).to_contain_text("Сбой GPU")
+        expect(page.get_by_role('alert')).to_have_count(0, timeout=8500)
+        expect(page.locator('[data-phase]')).to_contain_text('Нет эфира')
+        assert 'Bevy' not in page.locator('body').text_content()
+
     page.locator('.scene-open').click()
     expect(page.get_by_role('dialog')).to_be_visible()
     page.locator('[data-scene=cube]').click()
@@ -264,8 +321,10 @@ def review(browser, width, height):
     expect(page.get_by_role('heading', name='Scenes')).to_be_visible()
     capture("scene-en")
     button("Cancel").click()
+    # A guest's screen and camera occupy two positions, but count as one guest.
+    mix["sources"].append(dict(owner="guest-test", kind="camera"))
     page.locator("header a").click()
-    expect(page.locator(".sl-module[aria-pressed=true]")).to_contain_text("Mix 1/2")
+    expect(page.locator(".sl-module[aria-pressed=true]")).to_contain_text("Guests · 1")
     expect(page.locator(".sl")).to_have_attribute("data-theme", "dark" if width == 320 else "light")
     capture("map-en")
     assert not errors, errors

@@ -127,8 +127,7 @@ func (s *Server) desk(w http.ResponseWriter, r *http.Request) {
 		result["participants"] = call.Guests
 		result["callRevision"] = call.Revision
 		result["sharing"] = map[string]any{"call": call, "viewers": s.viewers.Snapshot(), "permanentKey": s.cfg.WatchKey != ""}
-		result["renderer"] = s.bus.RendererStatus()
-		result["engines"] = s.bus.Engines()
+		result["renderer"], result["engines"] = s.bus.Renderers()
 		layouts := map[string][]scenes.Panel{}
 		count := len(m.Sources)
 		if count < 2 {

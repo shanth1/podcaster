@@ -13,7 +13,7 @@ export type Config = {
   room: string;
   guest?: Participant;
   call?: string;
-  scenes: { id: string; name: string; en: string }[];
+  scenes: { id: string; name: string; en: string; gpuOnly?: boolean }[];
 };
 export type Run = {
   phase:
@@ -136,8 +136,8 @@ export async function request<T>(
       occupied: t('В студии уже идёт эфир.', 'Studio is on air.'),
       stale_run: t('Эфир уже завершён.', 'This broadcast ended.'),
       renderer_unavailable: t(
-        'Рендер недоступен. Запустите воркер и повторите.',
-        'Renderer unavailable. Start the worker and try again.'
+        'Выбранный рендер недоступен. Проверьте режим в рубке.',
+        'Renderer unavailable. Check the rendering mode in the bridge.'
       ),
       public_access: t(
         'Сначала включите вход зрителей по коду.',

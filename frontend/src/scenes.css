@@ -116,8 +116,8 @@
   display: block;
   color: var(--muted);
 }
-.source-row button.sl-quiet {
-  font-size: 20px;
+.scene-gallery .sl-meta {
+  color: var(--muted);
 }
 @media (min-width: 760px) {
   .scene-body {
@@ -159,7 +159,11 @@
 .scene-body .scene-gallery button {
   overflow-wrap: anywhere;
 }
-.source-row button.sl-quiet:disabled {
+.scene-heading .sl-icon-action,
+.source-row .sl-icon-action {
+  border-color: transparent;
+}
+.source-row .sl-icon-action:disabled {
   background: transparent;
 }
 @media (min-width: 760px) {

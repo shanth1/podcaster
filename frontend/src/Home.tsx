@@ -1,7 +1,8 @@
 import { useState } from 'react';
+import { Icon } from './signaliki/icons';
 import { t } from './language';
 import { Station, modules, type Module } from './signaliki/station';
-import { Indicator, SegmentMeter } from './signaliki/indicators';
+import { Indicator } from './signaliki/indicators';
 import { Action, ActionLink } from './signaliki/controls';
 import { phaseName, useStation } from './useStation';
 
@@ -13,15 +14,16 @@ export function Home() {
   const [list, setList] = useState(false);
   const { config, run, offline, desk, error, configure, execute, busy } =
     useStation(true);
-  const currentPhase = offline ? undefined : run?.phase;
-  const phase =
-    currentPhase === 'preparing' || currentPhase === 'ready'
-      ? 'idle'
-      : currentPhase;
+  const phase = offline ? undefined : run?.phase;
   const locked = config && !config.access;
   const mix = !offline && config?.authorized ? desk?.mix : undefined;
-  const levels = mix && Object.values(mix.levels);
-  const count = levels?.filter((value) => value > 0).length;
+  const guests =
+    mix &&
+    new Set(
+      mix.sources
+        .map((source) => source.owner)
+        .filter((owner) => owner !== 'host')
+    ).size;
   const recording = !!mix && desk?.record === 'writing';
   const names = {
     station: t('Эфир', 'Channel'),
@@ -37,9 +39,7 @@ export function Home() {
           ? 'unknown'
           : phase === 'live'
             ? 'active'
-            : phase === 'failed'
-              ? 'fault'
-              : 'idle',
+            : 'idle',
       status: locked ? t('По ключу', 'Key required') : phaseName(phase),
       detail: locked
         ? t(
@@ -53,24 +53,17 @@ export function Home() {
       action: t('Смотреть', 'Watch'),
     },
     studio: {
-      levels,
+      guests,
       recording,
-      state: recording ? 'active' : 'idle',
+      state: recording || guests ? 'active' : 'idle',
       status:
-        count === undefined
-          ? t('Ведущий и гость', 'Host & guest')
-          : t('Микс ', 'Mix ') + count + '/' + levels?.length,
+        guests === undefined
+          ? t('Вход по коду', 'Guest code')
+          : t('Гостей · ', 'Guests · ') + guests,
       indicators: recording ? (
         <span className="recording">
           <Indicator state="active" label="REC" />
         </span>
-      ) : count !== undefined ? (
-        <SegmentMeter
-          max={levels?.length ?? 1}
-          value={count}
-          segments={levels?.length ?? 1}
-          label={t('Каналы в миксе', 'Channels in mix')}
-        />
       ) : undefined,
       detail: t(
         'Гостю нужен код из 8 цифр или ссылка.',
@@ -106,7 +99,8 @@ export function Home() {
       <div className="map-bar">
         <h1>{t('Выберите отсек', 'Select a module')}</h1>
         <Action variant="quiet" onClick={() => setList(!list)}>
-          {list ? t('⊹ Станция', '⊹ Station') : t('☰ Список', '☰ List')}
+          <Icon name={list ? 'map' : 'list'} />
+          {list ? t('Станция', 'Station') : t('Список', 'List')}
         </Action>
       </div>
       {error && (
@@ -146,7 +140,9 @@ export function Home() {
             </ActionLink>
           </div>
         ) : entry.href ? (
-          <ActionLink href={entry.href}>{entry.action} ↗</ActionLink>
+          <ActionLink href={entry.href}>
+            {entry.action} <Icon name="open" />
+          </ActionLink>
         ) : (
           <Action disabled>{entry.action}</Action>
         )}

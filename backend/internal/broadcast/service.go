@@ -166,7 +166,7 @@ func failureCode(err error) string {
 	}
 	code := err.Error()
 	switch code {
-	case "renderer_unavailable", "renderer_disconnected", "host_media_missing", "livekit_failed", "encoder_failed", "output_stalled", "input_lost":
+	case "gpu_failed", "renderer_unavailable", "renderer_disconnected", "host_media_missing", "livekit_failed", "encoder_failed", "output_stalled", "input_lost":
 		return code
 	default:
 		return "worker_failed"

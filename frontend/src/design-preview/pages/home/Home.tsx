@@ -1,13 +1,14 @@
+import { Icon } from '../../../signaliki/icons';
 import { useState } from 'react';
 import { t } from '../../shared/i18n';
 import { Station } from '../../../signaliki/station';
 import { projectNames, type Module } from '../../entities/module';
 import type { Status } from '../../entities/broadcast';
 import { Action, ActionLink } from '../../../signaliki/controls';
-import { Indicator, SegmentMeter } from '../../../signaliki/indicators';
+import { Indicator } from '../../../signaliki/indicators';
 
 function directory({ mix, record }: Status, voted: boolean) {
-  const active = mix.filter((v) => v > 0).length;
+  const guests = mix.length - 1;
   return {
     station: {
       state: 'active',
@@ -30,22 +31,15 @@ function directory({ mix, record }: Status, voted: boolean) {
       action: t('Смотреть', 'Watch'),
     },
     studio: {
-      levels: mix,
+      guests,
       recording: record,
-      state: active ? 'active' : 'idle',
-      status: t('Микс ', 'Mix ') + active + '/2',
+      state: guests ? 'active' : 'idle',
+      status: t('Гостей · ', 'Guests · ') + guests,
       indicators: record ? (
         <span className="recording">
           <Indicator state="active" label="REC" />
         </span>
-      ) : (
-        <SegmentMeter
-          label={t('Каналы в миксе', 'Channels in mix')}
-          max={2}
-          value={active}
-          segments={2}
-        />
-      ),
+      ) : undefined,
       detail:
         t('Ведущий и гость · ', 'Host and guest · ') +
         (record
@@ -96,7 +90,8 @@ export function Home({
           {t('Компоненты', 'Components')}
         </ActionLink>
         <Action variant="quiet" onClick={() => setList(!list)}>
-          {list ? t('⊹ Станция', '⊹ Station') : t('☰ Список', '☰ List')}
+          <Icon name={list ? 'map' : 'list'} />
+          {list ? t('Станция', 'Station') : t('Список', 'List')}
         </Action>
       </div>
       <Station
@@ -111,7 +106,9 @@ export function Home({
           <h2>{names[selected]}</h2>
           <p>{data[selected].detail}</p>
         </div>
-        <ActionLink href={'#' + selected}>{data[selected].action} ↗</ActionLink>
+        <ActionLink href={'#' + selected}>
+          {data[selected].action} <Icon name="open" />
+        </ActionLink>
       </div>
     </main>
   );

@@ -149,7 +149,10 @@ func (b *Bus) Poll(ctx context.Context, w *wire.Worker) (*wire.Job, error) {
 	candidate := worker{now, w.Gpu, w.Server}
 	b.workers[w.Id] = candidate
 	s := b.current
-	if s == nil || (s.worker == "" && !b.eligible(candidate)) || (s.worker != "" && s.worker != w.Id) {
+	if s == nil || (s.worker != "" && s.worker != w.Id) {
+		return &wire.Job{}, nil
+	}
+	if s.worker == "" && !candidate.capabilities().supports(b.target(b.engines(now))) {
 		return &wire.Job{}, nil
 	}
 	msg := &wire.Job{Engine: b.mix.Engine, Effect: b.mix.Effect, Id: s.id, Lease: s.lease, Scene: b.mix.Scene, Revision: b.mix.Revision, AllowEmpty: s.allowEmpty}
@@ -256,7 +259,8 @@ func orderedParticipants(levels map[string]int32) []string {
 }
 
 func (b *Bus) Configure(m Mix) bool {
-	if _, ok := scenes.Find(m.Scene); !ok || len(m.Levels) == 0 || len(m.Levels) > maxParticipants {
+	scene, ok := scenes.Find(m.Scene)
+	if !ok || len(m.Levels) == 0 || len(m.Levels) > maxParticipants {
 		return false
 	}
 	if _, ok := m.Levels["host"]; !ok {
@@ -287,6 +291,15 @@ func (b *Bus) Configure(m Mix) bool {
 	}
 	if b.current != nil && b.mix.Engine != m.Engine {
 		return false
+	}
+	if scene.GPUOnly {
+		if m.Engine == "cpu" || m.Engine == "server" {
+			return false
+		}
+		// A CPU lease cannot migrate when another worker appears.
+		if m.Scene != b.mix.Scene && b.current != nil && b.mix.Actual != "gpu" {
+			return false
+		}
 	}
 	switch m.Effect {
 	case "", "mono", "sepia":

@@ -5,6 +5,7 @@ import './design.check.mjs';
 // A local ESM package. Consumers provide React and include the stylesheet once.
 const parts = [
   'surface',
+  'icons',
   'controls',
   'indicators',
   'graphics',

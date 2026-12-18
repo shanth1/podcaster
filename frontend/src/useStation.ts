@@ -15,17 +15,19 @@ import {
 } from './api';
 import { t } from './language';
 
-export function phaseName(phase?: Run['phase']) {
+export function phaseName(phase?: Run['phase'], operator = false) {
   if (!phase) return t('Нет данных', 'Unknown');
+  if (phase === 'live') return t('В эфире', 'Live');
+  const off = t('Нет эфира', 'Off air');
+  if (!operator) return off;
   return {
-    idle: t('В ожидании', 'Waiting'),
+    idle: off,
     preparing: t('Подготовка предпросмотра', 'Preparing preview'),
     ready: t('Предпросмотр готов', 'Preview ready'),
     starting: t('Подготовка эфира', 'Starting'),
-    live: t('В эфире', 'Live'),
     stopping: t('Остановка', 'Stopping'),
-    ended: t('Завершён', 'Ended'),
-    failed: t('Сигнал потерян', 'Signal lost'),
+    ended: off,
+    failed: off,
   }[phase];
 }
 
@@ -38,6 +40,7 @@ type Operation = 'control' | 'mix' | 'guests' | 'viewers';
 export function useStation(home = false) {
   const [config, setConfig] = useState<Config>();
   const [run, setRun] = useState<Run>();
+  const [recentFailure, setRecentFailure] = useState<string>();
   const [desk, setDesk] = useState<Desk>();
   const [feedLost, setFeedLost] = useState(false);
   const [deskLost, setDeskLost] = useState(false);
@@ -57,6 +60,7 @@ export function useStation(home = false) {
     generation.current++;
     setDesk(undefined);
     setRun(undefined);
+    setRecentFailure(undefined);
     setDeskLost(false);
     setFeedLost(false);
     setConfig(
@@ -124,14 +128,33 @@ export function useStation(home = false) {
     if (!allowed) return;
     let call = config?.call;
     let stopped = false;
+    let previous: Run | undefined;
+    let dismiss: number | undefined;
     const unsubscribe = listen<Run>(
       'broadcast',
       (next) => {
         if (stopped) return;
+        // The first snapshot may describe a failure from hours ago.
+        if (
+          host &&
+          previous &&
+          next.phase === 'failed' &&
+          (previous.phase !== 'failed' || previous.runId !== next.runId)
+        ) {
+          clearTimeout(dismiss);
+          setRecentFailure(next.failure || 'worker_failed');
+          dismiss = window.setTimeout(() => setRecentFailure(undefined), 6500);
+        } else if (next.phase !== 'failed' || !previous) {
+          setRecentFailure(undefined);
+        }
+        previous = next;
         setRun(next);
         setFeedLost(false);
       },
-      () => setFeedLost(true)
+      () => {
+        previous = undefined;
+        setFeedLost(true);
+      }
     );
     let timer: number;
     async function poll() {
@@ -164,6 +187,7 @@ export function useStation(home = false) {
     function close() {
       stopped = true;
       clearTimeout(timer);
+      clearTimeout(dismiss);
       unsubscribe();
     }
     window.addEventListener('pagehide', close);
@@ -296,6 +320,7 @@ export function useStation(home = false) {
     offline: feedLost || (pollDesk && deskLost),
     error,
     setError,
+    recentFailure,
     busy: busy.has('control'),
     mixBusy: busy.has('mix'),
     guestsBusy: busy.has('guests'),

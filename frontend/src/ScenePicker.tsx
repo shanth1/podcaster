@@ -3,18 +3,44 @@ import { useRef, useState, useLayoutEffect } from 'react';
 import type { Config, Desk, Mix, Panel, Engine, VideoSource } from './api';
 import { t } from './language';
 import { names } from './roles';
-import { Action, SelectControl } from './signaliki/controls';
+import { Action, IconAction, SelectControl } from './signaliki/controls';
 import './scenes.css';
 
 type Props = {
   desk: Desk;
+  config: Config;
   busy: boolean;
   live: boolean;
   update: (mix: Mix) => void;
 };
-export function RenderSettings({ desk, busy, live, update }: Props) {
+function supportsScene(gpuOnly: boolean, engine: Engine) {
+  return !gpuOnly || engine === 'auto' || engine === 'gpu';
+}
+
+export function RenderSettings({ desk, config, busy, live, update }: Props) {
   const m = desk.mix;
   const modes = ['auto', 'server', 'cpu', 'gpu'] as const;
+  const gpuOnly = !!config.scenes.find((s) => s.id === m.scene)?.gpuOnly;
+  const hints = {
+    auto: gpuOnly
+      ? t('Для этой сцены нужен GPU.', 'This scene requires a GPU.')
+      : t(
+          'При запуске выбирается GPU, затем CPU сервера, затем CPU воркера.',
+          'At launch, prefers the GPU, then the server CPU, then the worker CPU.'
+        ),
+    gpu: t(
+      'При сбое GPU эфир остановится.',
+      'If the GPU fails, the broadcast stops.'
+    ),
+    cpu: t(
+      'Используется процессор внешнего воркера. Перезапускать его не нужно.',
+      'Uses the external worker’s processor. No restart needed.'
+    ),
+    server: t(
+      'Сервер собирает кадр самостоятельно. Внешний воркер можно отключить.',
+      'The server composes frames independently. You can disconnect the external worker.'
+    ),
+  };
   return (
     <details className="render-settings">
       <summary>
@@ -23,43 +49,24 @@ export function RenderSettings({ desk, busy, live, update }: Props) {
       <SelectControl
         label={t('Сборка кадра', 'Frame composition')}
         value={m.engine}
-        disabled={busy}
+        disabled={busy || live}
         onChange={(e) => update({ ...m, engine: e.target.value as Engine })}
       >
-        {modes.map((id) => (
-          <option
-            key={id}
-            value={id}
-            disabled={id !== 'auto' && !desk.engines?.[id]}
-          >
-            {engineLabel(id)}
-            {id !== 'auto' && !desk.engines?.[id]
-              ? t(' · недоступен', ' · unavailable')
-              : ''}
-          </option>
-        ))}
+        {modes.map((id) => {
+          const incompatible = !supportsScene(gpuOnly, id);
+          return (
+            <option key={id} value={id} disabled={incompatible}>
+              {engineLabel(id)}
+              {incompatible
+                ? t(' · сцена требует GPU', ' · scene requires GPU')
+                : id !== 'auto' && !desk.engines?.[id]
+                  ? t(' · нет связи', ' · offline')
+                  : ''}
+            </option>
+          );
+        })}
       </SelectControl>
-      <p className="hint">
-        {m.engine === 'auto'
-          ? t(
-              'Приоритет у GPU. При сбое Bevy тот же воркер продолжит на CPU.',
-              'Prefers GPU. If Bevy fails, the same worker continues on CPU.'
-            )
-          : m.engine === 'gpu'
-            ? t(
-                'Только GPU. Сбой Bevy остановит программу.',
-                'GPU only. Bevy failure will stop the program.'
-              )
-            : m.engine === 'server'
-              ? t(
-                  'На сервере нужен запущенный CPU-воркер.',
-                  'Requires a worker running on the server.'
-                )
-              : t(
-                  'Без Bevy. Приоритет у серверного воркера.',
-                  'Without Bevy. Prefers the server worker.'
-                )}
-      </p>
+      <p className="hint">{hints[m.engine]}</p>
       {live && (
         <p className="hint">
           {t(
@@ -140,13 +147,7 @@ function sourceName({ kind, owner }: VideoSource) {
   return kind === 'screen' ? t('Экран · ', 'Screen · ') + name : name;
 }
 
-export function ScenePicker({
-  config,
-  desk,
-  busy,
-  live,
-  update,
-}: Props & { config: Config }) {
+export function ScenePicker({ config, desk, busy, live, update }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState<Mix>();
   const open = !!draft;
@@ -156,6 +157,14 @@ export function ScenePicker({
   const m = desk.mix;
   const current = config.scenes.find((s) => s.id === m.scene);
   const layout = (id: string) => desk.layouts?.[id] ?? [];
+  const gpuAvailable =
+    supportsScene(true, m.engine) &&
+    (live
+      ? m.actual === 'gpu' && desk.renderer === 'healthy'
+      : !!desk.engines?.gpu);
+  const draftRequiresGPU = config.scenes.find(
+    (s) => s.id === draft?.scene
+  )?.gpuOnly;
   const stale = draft && draft.revision !== m.revision;
   function move(i: number, to: number) {
     if (!draft) return;
@@ -199,9 +208,11 @@ export function ScenePicker({
           <>
             <div className="strip scene-heading">
               <h2 id="scene-title">{t('Сцены', 'Scenes')}</h2>
-              <Action variant="quiet" onClick={() => ref.current?.close()}>
-                {t('Отмена', 'Cancel')}
-              </Action>
+              <IconAction
+                icon="close"
+                label={t('Отмена', 'Cancel')}
+                onClick={() => ref.current?.close()}
+              />
             </div>
             <div className="scene-body">
               <div>
@@ -224,6 +235,7 @@ export function ScenePicker({
                       <Action
                         key={s.id}
                         data-scene={s.id}
+                        disabled={s.gpuOnly && !gpuAvailable}
                         variant="secondary"
                         aria-pressed={selected}
                         onClick={() => setDraft({ ...draft, scene: s.id })}
@@ -237,6 +249,11 @@ export function ScenePicker({
                           {selected ? '✓ ' : ''}
                           {t(s.name, s.en)}
                         </span>
+                        <small className="sl-meta">
+                          {s.gpuOnly
+                            ? t('Только GPU', 'GPU only')
+                            : 'CPU · GPU'}
+                        </small>
                       </Action>
                     );
                   })}
@@ -270,23 +287,21 @@ export function ScenePicker({
                       </span>
                       {(
                         [
-                          [0, '⇈', t('На первое место', 'Move to first')],
-                          [i - 1, '↑', t('Выше', 'Move up')],
-                          [i + 1, '↓', t('Ниже', 'Move down')],
+                          [0, 'first', t('На первое место', 'Move to first')],
+                          [i - 1, 'up', t('Выше', 'Move up')],
+                          [i + 1, 'down', t('Ниже', 'Move down')],
                         ] as const
                       ).map(([to, icon, title]) => (
-                        <Action
+                        <IconAction
                           key={title}
-                          variant="quiet"
+                          icon={icon}
                           title={title}
-                          aria-label={title + ' · ' + label}
+                          label={title + ' · ' + label}
                           disabled={
                             to === i || to < 0 || to >= draft.sources.length
                           }
                           onClick={() => move(i, to)}
-                        >
-                          {icon}
-                        </Action>
+                        />
                       ))}
                     </div>
                   );
@@ -338,7 +353,7 @@ export function ScenePicker({
                         : t('Настройки следующего запуска', 'For the next run')}
                   </span>
                   <Action
-                    disabled={busy}
+                    disabled={busy || (draftRequiresGPU && !gpuAvailable)}
                     onClick={() => {
                       update(draft);
                       ref.current?.close();

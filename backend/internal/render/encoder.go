@@ -138,7 +138,7 @@ func Run(parent context.Context, job *atomic.Pointer[wire.Job], report Sink) err
 		engine := "cpu"
 		if composite.process != nil {
 			engine = "gpu"
-		} else if initial.Engine == "gpu" {
+		} else if composite.gpuOnly || layout.GPUOnly {
 			return errors.New("gpu_failed")
 		}
 		select {

@@ -1,3 +1,4 @@
+import { Icon } from '../../../signaliki/icons';
 import { useState } from 'react';
 import { t } from '../../shared/i18n';
 import {
@@ -32,6 +33,7 @@ export function Catalog(display: Display) {
   const [state, setState] = useState<IndicatorState>('active');
   const [value, setValue] = useState(65);
   const [position, setPosition] = useState(35);
+  const [sharing, setSharing] = useState(false);
   const [muted, setMuted] = useState(false);
   const [source, setSource] = useState('mic');
   const [digits, setDigits] = useState('');
@@ -124,7 +126,7 @@ export function Catalog(display: Display) {
               {t('Очистить', 'Clear')}
             </Action>
             <ActionLink variant="secondary" href="#radio">
-              {t('Открыть радио', 'Open radio')} ↗
+              {t('Открыть радио', 'Open radio')} <Icon name="open" />
             </ActionLink>
           </div>
         </div>
@@ -133,8 +135,10 @@ export function Catalog(display: Display) {
         <h2>MediaFrame · SplitLayout · IconAction</h2>
         <SplitLayout
           hasAside
+          fill
           main={
             <MediaFrame
+              fill
               frame={
                 <SignalField
                   {...display}
@@ -144,6 +148,16 @@ export function Catalog(display: Display) {
               }
               footer={
                 <Cluster>
+                  <IconAction
+                    icon={sharing ? 'screenStop' : 'screenShare'}
+                    aria-pressed={sharing}
+                    label={
+                      sharing
+                        ? t('Остановить показ', 'Stop sharing')
+                        : t('Показать экран', 'Share screen')
+                    }
+                    onClick={() => setSharing(!sharing)}
+                  />
                   <IconAction
                     icon={muted ? 'micOff' : 'mic'}
                     label={

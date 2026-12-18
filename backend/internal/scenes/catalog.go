@@ -24,6 +24,7 @@ type Scene struct {
 	Name    string  `json:"name"`
 	English string  `json:"en"`
 	Layout  string  `json:"layout,omitempty"`
+	GPUOnly bool    `json:"gpuOnly,omitempty"`
 	Effect  string  `json:"-"`
 	Panels  []Panel `json:"panels"`
 }

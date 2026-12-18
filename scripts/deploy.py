@@ -26,7 +26,7 @@ def remote(host, *args, capture=False):
                   stdout=sp.PIPE if capture else None, check=True).stdout
 
 
-def package_external(commit, platform, site, archive, server_render=False):
+def package_external(commit, platform, site, archive, server_render=True):
     if platform not in ('linux/amd64', 'linux/arm64'):
         raise ValueError(f'Unsupported Docker platform: {platform}')
     files = ['infrastructure/' + name for name in
@@ -46,9 +46,8 @@ def package_external(commit, platform, site, archive, server_render=False):
                 '-f', 'infrastructure/Dockerfile', '--output', 'type=docker,dest=web.tar', '.'],
                cwd=temp, check=True)
         files.append('web.tar')
-        if server_render:
-            if 'signaliki-render:' not in (Path(temp) / 'infrastructure/external.yaml').read_text():
-                raise ValueError('This release lacks server rendering with the external gateway')
+        # Older releases have no renderer service. Keep VERSION deployable.
+        if server_render and 'signaliki-render:' in (Path(temp) / 'infrastructure/external.yaml').read_text():
             sp.run(['docker', 'buildx', 'build', '--platform', platform, '--target', 'renderer',
                     '-t', 'podcaster-render:' + commit, '-f', 'infrastructure/Dockerfile',
                     '--output', 'type=docker,dest=render.tar', '.'], cwd=temp, check=True)
@@ -81,7 +80,7 @@ def deploy(action):
         with tempfile.TemporaryFile() as archive:
             profile = json.loads(remote(host, 'profile', capture=True))
             if profile['gateway'] == 'external':
-                package_external(commit, profile['platform'], profile['site'], archive, profile.get('server_render', False))
+                package_external(commit, profile['platform'], profile['site'], archive, profile.get('server_render', True))
             else:
                 sp.run(['git', 'archive', '--format=tar.gz', commit], stdout=archive, check=True)
             archive.seek(0)
